@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>詩の朗読レコーダー</title>
+<meta name="description" content="メモとボイスメモを切り替えながら、詩の本文を見て朗読を録音できるページ">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="朗読レコーダー">
+<meta name="theme-color" content="#f7f3ea">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<style>
+  :root{
+    --bg:#f7f3ea; --paper:#fffdf7; --ink:#2b2620; --muted:#8a7f6d;
+    --accent:#9c3d2e; --accent-ink:#fff; --line:#e4dac6;
+    --rec:#c0392b;
+    --font-size:22px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
+    font-family:"Hiragino Mincho ProN","Hiragino Mincho Pro","Yu Mincho","YuMincho","Noto Serif JP",serif;}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);}
+  header{padding:14px 18px 6px;display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+  header h1{font-size:19px;margin:0;font-weight:600;letter-spacing:.08em;}
+  header .sub{font-size:12px;color:var(--muted);}
+  main{padding:8px 14px 120px;max-width:760px;margin:0 auto;}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 1px 4px rgba(60,45,20,.06);}
+  label.field{display:block;font-size:13px;color:var(--muted);margin:2px 2px 8px;letter-spacing:.06em;}
+  input[type="text"]{width:100%;font:inherit;font-size:18px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);margin-bottom:12px;}
+  textarea{width:100%;min-height:52vh;font:inherit;font-size:var(--font-size);line-height:1.9;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);resize:vertical;}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center;}
+  button{font:inherit;font-size:15px;padding:10px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;}
+  button:active{transform:scale(.98);}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
+  .hint{font-size:12.5px;color:var(--muted);line-height:1.7;margin-top:10px;}
+  .screen{display:none;}
+  .screen.on{display:block;}
+  #readTitle{font-size:calc(var(--font-size) + 4px);text-align:center;margin:8px 0 14px;letter-spacing:.1em;}
+  #readText{font-size:var(--font-size);line-height:2.1;white-space:pre-wrap;word-break:break-word;padding:6px 4px 30vh;}
+  #readText .ln{display:block;padding:2px 8px;border-radius:8px;}
+  #readText .ln.cur{background:#f3e8cf;}
+  #readText .ln.done{color:#b3a68d;}
+  #recPanel{margin-top:14px;}
+  #meterWrap{height:8px;background:#efe7d6;border-radius:99px;overflow:hidden;margin-bottom:12px;}
+  #meter{height:100%;width:0%;background:linear-gradient(90deg,#7ba05b,#d9a441,#c0392b);transition:width .06s linear;}
+  .recRow{display:flex;align-items:center;gap:14px;}
+  #recBtn{width:82px;height:82px;border-radius:50%;border:3px solid var(--rec);background:#fff;color:var(--rec);
+    font-size:15px;font-weight:700;flex:0 0 auto;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.25;}
+  #recBtn.recording{background:var(--rec);color:#fff;animation:pulse 1.2s infinite;}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(192,57,43,.35);}70%{box-shadow:0 0 0 14px rgba(192,57,43,0);}100%{box-shadow:0 0 0 0 rgba(192,57,43,0);}}
+  #timer{font-size:30px;font-variant-numeric:tabular-nums;min-width:100px;}
+  #status{font-size:13px;color:var(--muted);line-height:1.5;}
+  audio{width:100%;margin-top:12px;display:none;}
+  .saveRow{display:none;gap:8px;margin-top:12px;flex-wrap:wrap;}
+  .saveRow button{flex:1;min-width:130px;}
+  #err{display:none;background:#fbeae7;border:1px solid #e5b4ab;color:#7c2415;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.6;margin-top:10px;}
+  #recBanner{display:none;background:#fbeae7;border:1px solid #e5b4ab;color:#7c2415;border-radius:10px;padding:10px 12px;font-size:13.5px;margin-bottom:12px;align-items:center;justify-content:space-between;gap:10px;}
+  #recBanner .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rec);margin-right:6px;animation:pulse 1.2s infinite;}
+  #tabBar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,253,247,.98);border-top:1px solid var(--line);
+    padding:8px 14px calc(10px + env(safe-area-inset-bottom));backdrop-filter:blur(6px);}
+  #tabInner{max-width:760px;margin:0 auto;display:flex;gap:10px;}
+  .tab{flex:1;padding:14px 10px;font-size:17px;border-radius:14px;border:1px solid var(--line);background:#fff;color:var(--ink);position:relative;}
+  .tab.on{background:var(--ink);color:#fff;border-color:var(--ink);}
+  .tab .recdot{display:none;position:absolute;top:8px;right:10px;width:10px;height:10px;border-radius:50%;background:var(--rec);}
+  .tab.recording .recdot{display:block;}
+</style>
+</head>
+<body>
+<header>
+  <h1>詩の朗読レコーダー</h1>
+  <div class="sub">メモ ⇄ ボイスメモ</div>
+</header>
+<main>
+  <div id="recBanner"><span><span class="dot"></span>録音中です</span><button id="bannerStop" type="button">停止</button></div>
+
+  <section id="memoScreen" class="screen on">
+    <div class="card">
+      <label class="field" for="title">タイトル</label>
+      <input type="text" id="title" placeholder="例：創造のための祈り" autocomplete="off">
+      <label class="field" for="poem">詩の本文（メモ）</label>
+      <textarea id="poem" placeholder="ここに詩の本文を貼り付けてください。&#10;下の「ボイスメモ」に切り替えると、この本文を見ながら録音できます。"></textarea>
+      <div class="row" style="justify-content:space-between;">
+        <div class="row" style="margin:0;">
+          <button id="fontDown" type="button" aria-label="文字を小さく">A−</button>
+          <button id="fontUp" type="button" aria-label="文字を大きく">A＋</button>
+        </div>
+        <button id="clearBtn" type="button">本文を消す</button>
+      </div>
+      <p class="hint">本文はこの端末の中だけに保存されます。録音は下の「ボイスメモ」画面でできます。画面を切り替えても録音は止まりません。</p>
+    </div>
+  </section>
+
+  <section id="voiceScreen" class="screen">
+    <div class="card">
+      <div id="readTitle"></div>
+      <div id="readText"></div>
+      <div id="recPanel">
+        <div id="meterWrap"><div id="meter"></div></div>
+        <div class="recRow">
+          <button id="recBtn" type="button">録音<br>開始</button>
+          <div>
+            <div id="timer">0:00</div>
+            <div id="status">録音開始を押すとマイクの許可を求めます</div>
+          </div>
+        </div>
+        <audio id="player" controls playsinline></audio>
+        <div class="saveRow" id="saveRow">
+          <button id="shareBtn" class="primary" type="button">共有して送る</button>
+          <button id="saveBtn" type="button">ファイルに保存</button>
+          <button id="againBtn" type="button">録り直す</button>
+        </div>
+        <p class="hint">行をタップすると、その行が色づいて読み進める目安になります。本文を直したいときは「メモ」に切り替えてください。</p>
+      </div>
+      <div id="err"></div>
+    </div>
+  </section>
+</main>
+
+<nav id="tabBar">
+  <div id="tabInner">
+    <button id="tabMemo" class="tab on" type="button">メモ</button>
+    <button id="tabVoice" class="tab" type="button">ボイスメモ<span class="recdot"></span></button>
+  </div>
+</nav>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var titleEl=$("title"), poemEl=$("poem"),
+      memoScreen=$("memoScreen"), voiceScreen=$("voiceScreen"),
+      tabMemo=$("tabMemo"), tabVoice=$("tabVoice"),
+      readTitle=$("readTitle"), readText=$("readText"),
+      recBtn=$("recBtn"), timerEl=$("timer"), statusEl=$("status"), meterEl=$("meter"),
+      player=$("player"), saveRow=$("saveRow"), errEl=$("err"),
+      recBanner=$("recBanner"), bannerStop=$("bannerStop");
+
+  var fontSize = parseInt(localStorage.getItem("pr_font")||"22",10);
+  function applyFont(){ document.documentElement.style.setProperty("--font-size", fontSize+"px"); localStorage.setItem("pr_font", String(fontSize)); }
+  applyFont();
+  $("fontUp").addEventListener("click", function(){ fontSize=Math.min(40,fontSize+2); applyFont(); });
+  $("fontDown").addEventListener("click", function(){ fontSize=Math.max(15,fontSize-2); applyFont(); });
+
+  titleEl.value = localStorage.getItem("pr_title")||"";
+  poemEl.value = localStorage.getItem("pr_poem")||"";
+  titleEl.addEventListener("input", function(){ localStorage.setItem("pr_title", titleEl.value); });
+  poemEl.addEventListener("input", function(){ localStorage.setItem("pr_poem", poemEl.value); });
+  $("clearBtn").addEventListener("click", function(){
+    if(confirm("本文とタイトルを消しますか？")){ titleEl.value=""; poemEl.value=""; localStorage.removeItem("pr_title"); localStorage.removeItem("pr_poem"); }
+  });
+
+  var curLine = -1;
+  function buildRead(){
+    readTitle.textContent = titleEl.value.trim();
+    readText.innerHTML = "";
+    var lines = poemEl.value.replace(/\r\n/g,"\n").split("\n");
+    lines.forEach(function(line, i){
+      var s=document.createElement("span");
+      s.className="ln"; s.textContent = line==="" ? "　" : line;
+      s.addEventListener("click", function(){ setLine(i, true); });
+      readText.appendChild(s);
+    });
+    curLine = -1;
+  }
+  function setLine(i, scroll){
+    var nodes = readText.children;
+    for(var k=0;k<nodes.length;k++){
+      nodes[k].classList.toggle("cur", k===i);
+      nodes[k].classList.toggle("done", k<i);
+    }
+    curLine=i;
+    if(scroll && nodes[i]){ nodes[i].scrollIntoView({block:"center", behavior:"smooth"}); }
+  }
+  function showVoice(){
+    buildRead();
+    memoScreen.classList.remove("on"); voiceScreen.classList.add("on");
+    tabMemo.classList.remove("on"); tabVoice.classList.add("on");
+    window.scrollTo(0,0);
+  }
+  function showMemo(){
+    voiceScreen.classList.remove("on"); memoScreen.classList.add("on");
+    tabVoice.classList.remove("on"); tabMemo.classList.add("on");
+  }
+  tabVoice.addEventListener("click", showVoice);
+  tabMemo.addEventListener("click", showMemo);
+
+  function showErr(msg){ errEl.textContent=msg; errEl.style.display="block"; }
+  function hideErr(){ errEl.style.display="none"; }
+
+  var stream=null, recorder=null, chunks=[], startAt=0, tick=null, audioCtx=null, analyser=null, raf=null, wakeLock=null;
+  var recBlob=null, recUrl=null, recExt="m4a";
+
+  function fmt(ms){ var s=Math.floor(ms/1000); return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2); }
+  function pickMime(){
+    var cands=["audio/mp4","audio/mp4;codecs=mp4a.40.2","audio/webm;codecs=opus","audio/webm","audio/ogg"];
+    if(window.MediaRecorder){
+      for(var i=0;i<cands.length;i++){ if(MediaRecorder.isTypeSupported(cands[i])) return cands[i]; }
+    }
+    return "";
+  }
+  function startMeter(){
+    try{
+      audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+      var src = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser(); analyser.fftSize=512;
+      src.connect(analyser);
+      var data=new Uint8Array(analyser.frequencyBinCount);
+      (function loop(){
+        analyser.getByteTimeDomainData(data);
+        var peak=0; for(var i=0;i<data.length;i++){ var v=Math.abs(data[i]-128)/128; if(v>peak)peak=v; }
+        meterEl.style.width = Math.min(100, Math.round(peak*130))+"%";
+        raf=requestAnimationFrame(loop);
+      })();
+    }catch(e){ /* meter is optional */ }
+  }
+  function stopMeter(){ if(raf)cancelAnimationFrame(raf); meterEl.style.width="0%"; if(audioCtx){ audioCtx.close().catch(function(){}); audioCtx=null; } }
+  async function keepAwake(on){
+    try{
+      if(on && "wakeLock" in navigator){ wakeLock = await navigator.wakeLock.request("screen"); }
+      else if(!on && wakeLock){ await wakeLock.release(); wakeLock=null; }
+    }catch(e){ /* optional */ }
+  }
+  function setRecordingUI(on){
+    recBtn.classList.toggle("recording", on);
+    recBtn.innerHTML = on ? "停止" : "録音<br>開始";
+    tabVoice.classList.toggle("recording", on);
+    recBanner.style.display = on ? "flex" : "none";
+  }
+
+  async function startRec(){
+    hideErr();
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+      showErr("このブラウザでは録音できません。iPhoneのSafariで開いてください（ホーム画面のアイコンからでも大丈夫です）。");
+      return;
+    }
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+    }catch(e){
+      showErr("マイクを使えませんでした。設定アプリ → Safari → マイク で許可してから、もう一度お試しください。");
+      return;
+    }
+    var mime = pickMime();
+    recExt = (mime.indexOf("mp4")>=0) ? "m4a" : (mime.indexOf("ogg")>=0 ? "ogg" : "webm");
+    chunks=[];
+    try{ recorder = mime ? new MediaRecorder(stream,{mimeType:mime}) : new MediaRecorder(stream); }
+    catch(e){ recorder = new MediaRecorder(stream); }
+    recorder.addEventListener("dataavailable", function(ev){ if(ev.data && ev.data.size>0) chunks.push(ev.data); });
+    recorder.addEventListener("stop", onStop);
+    recorder.start(250);
+    startAt = Date.now();
+    tick = setInterval(function(){ timerEl.textContent = fmt(Date.now()-startAt); }, 200);
+    setRecordingUI(true);
+    statusEl.textContent="録音中… 静かな部屋で、口元から20cmほどでどうぞ";
+    player.style.display="none"; saveRow.style.display="none";
+    startMeter(); keepAwake(true);
+  }
+  function stopRec(){ if(recorder && recorder.state!=="inactive"){ recorder.stop(); } }
+  function onStop(){
+    clearInterval(tick); stopMeter(); keepAwake(false);
+    if(stream){ stream.getTracks().forEach(function(t){t.stop();}); stream=null; }
+    setRecordingUI(false);
+    recBlob = new Blob(chunks, {type: recorder && recorder.mimeType ? recorder.mimeType : "audio/mp4"});
+    if(recUrl) URL.revokeObjectURL(recUrl);
+    recUrl = URL.createObjectURL(recBlob);
+    player.src = recUrl; player.style.display="block";
+    saveRow.style.display="flex";
+    statusEl.textContent="録音できました。聞いて確認し、「共有して送る」から送ってください";
+    showVoice();
+  }
+  recBtn.addEventListener("click", function(){
+    if(recorder && recorder.state==="recording"){ stopRec(); }
+    else { startRec(); }
+  });
+  bannerStop.addEventListener("click", stopRec);
+
+  function fileName(){
+    var t = (titleEl.value.trim()||"朗読").replace(/[\\/:*?"<>|]/g,"");
+    var d = new Date();
+    var pad=function(n){return ("0"+n).slice(-2);};
+    return t+"_"+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"_"+pad(d.getHours())+pad(d.getMinutes())+"."+recExt;
+  }
+  function recFile(){ return new File([recBlob], fileName(), {type: recBlob.type||"audio/mp4"}); }
+  $("shareBtn").addEventListener("click", async function(){
+    if(!recBlob) return;
+    var f = recFile();
+    if(navigator.canShare && navigator.canShare({files:[f]})){
+      try{ await navigator.share({files:[f], title: titleEl.value.trim()||"朗読"}); }
+      catch(e){ /* user cancelled */ }
+    } else {
+      showErr("この端末では共有シートが使えませんでした。「ファイルに保存」してから、チャットに添付してください。");
+    }
+  });
+  $("saveBtn").addEventListener("click", function(){
+    if(!recBlob) return;
+    var a=document.createElement("a");
+    a.href=recUrl; a.download=fileName();
+    document.body.appendChild(a); a.click(); a.remove();
+    statusEl.textContent="保存しました。ファイルアプリのダウンロードから、チャットに添付できます";
+  });
+  $("againBtn").addEventListener("click", function(){
+    player.style.display="none"; saveRow.style.display="none";
+    timerEl.textContent="0:00"; statusEl.textContent="もう一度録れます";
+  });
+
+  if(!window.MediaRecorder){ statusEl.textContent="このブラウザでは録音できません（Safariで開いてください）"; }
+})();
+</script>
+</body>
+</html>
