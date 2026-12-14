@@ -93,7 +93,7 @@
         <button id="newMemoBtn" class="primary" type="button">＋ 新しいメモ</button>
       </div>
       <div id="memoList"></div>
-      <p class="hint">メモをタップすると開きます。↑↓で並び替え、削除もできます。録音は開いているメモの本文で行います。</p>
+      <p class="hint">メモをタップすると開きます。↑↓で並び替え、削除もできます。録音は開いているメモの本文で行います。書く→ボイスメモで録る→「本文と録音を送る」で、本文と録音がまとめてMuseに届きます。</p>
     </div>
     <div class="card">
       <label class="field" for="title">タイトル</label>
@@ -105,9 +105,12 @@
           <button id="fontDown" type="button" aria-label="文字を小さく">A−</button>
           <button id="fontUp" type="button" aria-label="文字を大きく">A＋</button>
         </div>
-        <button id="clearBtn" type="button">本文を消す</button>
+        <div class="row" style="margin:0;">
+          <button id="shareTextBtn" class="primary" type="button">本文だけ送る</button>
+          <button id="clearBtn" type="button">本文を消す</button>
+        </div>
       </div>
-      <p class="hint">本文はこの端末の中だけに保存されます。録音は下の「ボイスメモ」画面でできます。画面を切り替えても録音は止まりません。</p>
+      <p class="hint">本文はこの端末の中だけに保存されます。録音は下の「ボイスメモ」画面でできます。画面を切り替えても録音は止まりません。本文だけ先に送りたいときは「本文だけ送る」を使ってください。</p>
     </div>
   </section>
 
@@ -127,11 +130,11 @@
         </div>
         <audio id="player" controls playsinline></audio>
         <div class="saveRow" id="saveRow">
-          <button id="shareBtn" class="primary" type="button">共有して送る</button>
+          <button id="shareBtn" class="primary" type="button">本文と録音を送る</button>
           <button id="saveBtn" type="button">ファイルに保存</button>
           <button id="againBtn" type="button">録り直す</button>
         </div>
-        <p class="hint">行をタップすると、その行が色づいて読み進める目安になります。本文を直したいときは「メモ」に切り替えてください。</p>
+        <p class="hint">「本文と録音を送る」で、開いているメモの本文と録音がまとめてMuseに届きます。行をタップすると、その行が色づいて読み進める目安になります。本文を直したいときは「メモ」に切り替えてください。</p>
       </div>
       <div id="err"></div>
     </div>
@@ -191,7 +194,8 @@
       var mt=document.createElement("div"); mt.className="mt";
       var t=document.createElement("div"); t.className="t"; t.textContent=m.title.trim()||"（無題）";
       var d=document.createElement("div"); d.className="d";
-      d.textContent=fmtDate(m.updated)+" 更新"+(m.id===curMemoId?" ・開いています":"");
+      var sentLabel = m.sentFull ? " ・送信済み "+fmtDate(m.sentFull) : (m.sentText ? " ・本文送信済み "+fmtDate(m.sentText) : "");
+      d.textContent=fmtDate(m.updated)+" 更新"+(m.id===curMemoId?" ・開いています":"")+sentLabel;
       mt.appendChild(t); mt.appendChild(d);
       mt.addEventListener("click", function(){ openMemo(m.id); });
       row.appendChild(mt);
@@ -233,8 +237,8 @@
   });
   loadMemos();
   (function(){ var m=curMemo(); titleEl.value=m.title; poemEl.value=m.body; renderList(); })();
-  titleEl.addEventListener("input", function(){ var m=curMemo(); m.title=titleEl.value; m.updated=Date.now(); saveMemos(); renderList(); });
-  poemEl.addEventListener("input", function(){ var m=curMemo(); m.body=poemEl.value; m.updated=Date.now(); saveMemos(); });
+  titleEl.addEventListener("input", function(){ var m=curMemo(); m.title=titleEl.value; m.updated=Date.now(); m.sentText=null; m.sentFull=null; saveMemos(); renderList(); });
+  poemEl.addEventListener("input", function(){ var m=curMemo(); m.body=poemEl.value; m.updated=Date.now(); m.sentText=null; m.sentFull=null; saveMemos(); renderList(); });
   $("clearBtn").addEventListener("click", function(){
     if(confirm("開いているメモの本文とタイトルを消しますか？")){
       titleEl.value=""; poemEl.value="";
@@ -389,7 +393,7 @@
     recUrl = URL.createObjectURL(recBlob);
     player.src = recUrl; player.style.display="block";
     saveRow.style.display="flex";
-    statusEl.textContent="録音できました。聞いて確認し、「共有して送る」から送ってください";
+    statusEl.textContent="録音できました。聞いて確認し、「本文と録音を送る」から送ってください";
     showVoice();
   }
   recBtn.addEventListener("click", function(){
@@ -405,14 +409,51 @@
     return t+"_"+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"_"+pad(d.getHours())+pad(d.getMinutes())+"."+recExt;
   }
   function recFile(){ return new File([recBlob], fileName(), {type: recBlob.type||"audio/mp4"}); }
+  function poemText(){
+    var t=titleEl.value.trim(), b=poemEl.value.replace(/\r\n/g,"\n");
+    return t ? (t+"\n\n"+b) : b;
+  }
+  function txtFile(){
+    var t=(titleEl.value.trim()||"詩").replace(/[\\/:*?"<>|]/g,"");
+    return new File([poemText()], t+".txt", {type:"text/plain;charset=utf-8"});
+  }
+  function markSent(full){
+    var m=curMemo();
+    if(full){ m.sentFull=Date.now(); } else { m.sentText=Date.now(); }
+    saveMemos(); renderList();
+  }
   $("shareBtn").addEventListener("click", async function(){
     if(!recBlob) return;
-    var f = recFile();
-    if(navigator.canShare && navigator.canShare({files:[f]})){
-      try{ await navigator.share({files:[f], title: titleEl.value.trim()||"朗読"}); }
-      catch(e){ /* user cancelled */ }
+    var af=recFile(), tf=txtFile(), title=titleEl.value.trim()||"朗読";
+    if(navigator.canShare && navigator.canShare({files:[af,tf]})){
+      try{
+        await navigator.share({files:[af,tf], title:title, text:poemText()});
+        markSent(true);
+        statusEl.textContent="共有しました。本文と録音が届いたら、こちらで制作を進めます";
+      }catch(e){ if(e && e.name!=="AbortError"){ showErr("共有できませんでした。「ファイルに保存」してから、チャットに添付してください。"); } }
+    } else if(navigator.canShare && navigator.canShare({files:[af]})){
+      try{
+        await navigator.share({files:[af], title:title, text:poemText()});
+        markSent(true);
+        statusEl.textContent="共有しました。本文と録音が届いたら、こちらで制作を進めます";
+      }catch(e){ if(e && e.name!=="AbortError"){ showErr("共有できませんでした。「ファイルに保存」してから、チャットに添付してください。"); } }
     } else {
-      showErr("この端末では共有シートが使えませんでした。「ファイルに保存」してから、チャットに添付してください。");
+      showErr("この端末では共有シートが使えませんでした。「ファイルに保存」で本文と録音を保存してから、チャットに添付してください。");
+    }
+  });
+  $("shareTextBtn").addEventListener("click", async function(){
+    var t=poemText();
+    if(!t.trim()){ alert("本文が空です。先に詩を書いてください。"); return; }
+    if(navigator.share){
+      try{
+        await navigator.share({title:titleEl.value.trim()||"詩", text:t});
+        markSent(false);
+      }catch(e){ if(e && e.name!=="AbortError"){ alert("共有できませんでした。"); } }
+    } else if(navigator.clipboard && navigator.clipboard.writeText){
+      try{ await navigator.clipboard.writeText(t); alert("本文をコピーしました。チャットに貼り付けて送ってください。"); }
+      catch(e){ alert("コピーできませんでした。本文を長押しで選んでコピーしてください。"); }
+    } else {
+      alert("この端末では共有できません。本文を長押しで選んでコピーし、チャットに貼り付けてください。");
     }
   });
   $("saveBtn").addEventListener("click", function(){
@@ -420,7 +461,14 @@
     var a=document.createElement("a");
     a.href=recUrl; a.download=fileName();
     document.body.appendChild(a); a.click(); a.remove();
-    statusEl.textContent="保存しました。ファイルアプリのダウンロードから、チャットに添付できます";
+    var tf=txtFile(), tUrl=URL.createObjectURL(tf);
+    setTimeout(function(){
+      var b=document.createElement("a");
+      b.href=tUrl; b.download=tf.name;
+      document.body.appendChild(b); b.click(); b.remove();
+      setTimeout(function(){ URL.revokeObjectURL(tUrl); }, 4000);
+    }, 350);
+    statusEl.textContent="録音と本文を保存しました。ファイルアプリのダウンロードから、チャットに添付できます";
   });
   $("againBtn").addEventListener("click", function(){
     player.style.display="none"; saveRow.style.display="none";
