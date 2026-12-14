@@ -67,6 +67,15 @@
   .tab.on{background:var(--ink);color:#fff;border-color:var(--ink);}
   .tab .recdot{display:none;position:absolute;top:8px;right:10px;width:10px;height:10px;border-radius:50%;background:var(--rec);}
   .tab.recording .recdot{display:block;}
+  .memoItem{display:flex;align-items:center;gap:8px;padding:10px 6px;border-bottom:1px solid var(--line);}
+  .memoItem:last-child{border-bottom:none;}
+  .memoItem .mt{flex:1;min-width:0;}
+  .memoItem .mt .t{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .memoItem .mt .d{font-size:11.5px;color:var(--muted);margin-top:2px;}
+  .memoItem.cur{background:#f7efdb;border-radius:8px;}
+  .memoItem button{padding:6px 10px;font-size:13px;}
+  .memoItem .del{color:var(--rec);border-color:#e5b4ab;}
+  #agcInfo{font-size:12px;color:var(--muted);margin-top:6px;}
 </style>
 </head>
 <body>
@@ -78,6 +87,14 @@
   <div id="recBanner"><span><span class="dot"></span>録音中です</span><button id="bannerStop" type="button">停止</button></div>
 
   <section id="memoScreen" class="screen on">
+    <div class="card" style="margin-bottom:12px;">
+      <div class="row" style="justify-content:space-between;margin-top:0;">
+        <label class="field" style="margin:0;">メモ一覧</label>
+        <button id="newMemoBtn" class="primary" type="button">＋ 新しいメモ</button>
+      </div>
+      <div id="memoList"></div>
+      <p class="hint">メモをタップすると開きます。↑↓で並び替え、削除もできます。録音は開いているメモの本文で行います。</p>
+    </div>
     <div class="card">
       <label class="field" for="title">タイトル</label>
       <input type="text" id="title" placeholder="例：創造のための祈り" autocomplete="off">
@@ -100,6 +117,7 @@
       <div id="readText"></div>
       <div id="recPanel">
         <div id="meterWrap"><div id="meter"></div></div>
+        <div id="agcInfo">音量自動調整：ON（声の大きさに合わせて録音レベルを整えます）</div>
         <div class="recRow">
           <button id="recBtn" type="button">録音<br>開始</button>
           <div>
@@ -145,12 +163,83 @@
   $("fontUp").addEventListener("click", function(){ fontSize=Math.min(40,fontSize+2); applyFont(); });
   $("fontDown").addEventListener("click", function(){ fontSize=Math.max(15,fontSize-2); applyFont(); });
 
-  titleEl.value = localStorage.getItem("pr_title")||"";
-  poemEl.value = localStorage.getItem("pr_poem")||"";
-  titleEl.addEventListener("input", function(){ localStorage.setItem("pr_title", titleEl.value); });
-  poemEl.addEventListener("input", function(){ localStorage.setItem("pr_poem", poemEl.value); });
+  /* ---- メモの整理（複数メモ） ---- */
+  var memoListEl=$("memoList");
+  var memos=[], curMemoId=null;
+  function saveMemos(){ localStorage.setItem("pr_memos", JSON.stringify(memos)); localStorage.setItem("pr_current", curMemoId||""); }
+  function loadMemos(){
+    try{ memos=JSON.parse(localStorage.getItem("pr_memos")||"[]"); }catch(e){ memos=[]; }
+    if(!Array.isArray(memos)) memos=[];
+    if(memos.length===0){
+      var lt=localStorage.getItem("pr_title")||"", lp=localStorage.getItem("pr_poem")||"";
+      memos=[{id:"m"+Date.now(), title:lt, body:lp, updated:Date.now()}];
+    }
+    curMemoId=localStorage.getItem("pr_current")||memos[0].id;
+    if(!memos.some(function(m){return m.id===curMemoId;})) curMemoId=memos[0].id;
+    saveMemos();
+  }
+  function curMemo(){ return memos.filter(function(m){return m.id===curMemoId;})[0]||memos[0]; }
+  function fmtDate(ts){
+    var d=new Date(ts); var pad=function(n){return ("0"+n).slice(-2);};
+    return (d.getMonth()+1)+"/"+d.getDate()+" "+pad(d.getHours())+":"+pad(d.getMinutes());
+  }
+  function renderList(){
+    memoListEl.innerHTML="";
+    memos.forEach(function(m, idx){
+      var row=document.createElement("div");
+      row.className="memoItem"+(m.id===curMemoId?" cur":"");
+      var mt=document.createElement("div"); mt.className="mt";
+      var t=document.createElement("div"); t.className="t"; t.textContent=m.title.trim()||"（無題）";
+      var d=document.createElement("div"); d.className="d";
+      d.textContent=fmtDate(m.updated)+" 更新"+(m.id===curMemoId?" ・開いています":"");
+      mt.appendChild(t); mt.appendChild(d);
+      mt.addEventListener("click", function(){ openMemo(m.id); });
+      row.appendChild(mt);
+      function mkBtn(label, fn, cls){
+        var b=document.createElement("button"); b.type="button"; b.textContent=label; if(cls)b.className=cls;
+        b.addEventListener("click", function(ev){ ev.stopPropagation(); fn(); });
+        return b;
+      }
+      row.appendChild(mkBtn("↑", function(){ moveMemo(idx,-1); }));
+      row.appendChild(mkBtn("↓", function(){ moveMemo(idx,1); }));
+      row.appendChild(mkBtn("削除", function(){ deleteMemo(m.id); }, "del"));
+      memoListEl.appendChild(row);
+    });
+  }
+  function openMemo(id){
+    curMemoId=id;
+    var m=curMemo();
+    titleEl.value=m.title; poemEl.value=m.body;
+    saveMemos(); renderList();
+  }
+  function moveMemo(idx, dir){
+    var j=idx+dir; if(j<0||j>=memos.length) return;
+    var tmp=memos[idx]; memos[idx]=memos[j]; memos[j]=tmp;
+    saveMemos(); renderList();
+  }
+  function deleteMemo(id){
+    var m=memos.filter(function(x){return x.id===id;})[0];
+    if(!m) return;
+    if(!confirm("メモ「"+(m.title.trim()||"無題")+"」を削除しますか？")) return;
+    memos=memos.filter(function(x){return x.id!==id;});
+    if(memos.length===0){ memos=[{id:"m"+Date.now(), title:"", body:"", updated:Date.now()}]; }
+    if(curMemoId===id){ openMemo(memos[0].id); } else { saveMemos(); renderList(); }
+  }
+  $("newMemoBtn").addEventListener("click", function(){
+    var m={id:"m"+Date.now(), title:"", body:"", updated:Date.now()};
+    memos.unshift(m);
+    openMemo(m.id);
+    titleEl.focus();
+  });
+  loadMemos();
+  (function(){ var m=curMemo(); titleEl.value=m.title; poemEl.value=m.body; renderList(); })();
+  titleEl.addEventListener("input", function(){ var m=curMemo(); m.title=titleEl.value; m.updated=Date.now(); saveMemos(); renderList(); });
+  poemEl.addEventListener("input", function(){ var m=curMemo(); m.body=poemEl.value; m.updated=Date.now(); saveMemos(); });
   $("clearBtn").addEventListener("click", function(){
-    if(confirm("本文とタイトルを消しますか？")){ titleEl.value=""; poemEl.value=""; localStorage.removeItem("pr_title"); localStorage.removeItem("pr_poem"); }
+    if(confirm("開いているメモの本文とタイトルを消しますか？")){
+      titleEl.value=""; poemEl.value="";
+      var m=curMemo(); m.title=""; m.body=""; m.updated=Date.now(); saveMemos(); renderList();
+    }
   });
 
   var curLine = -1;
@@ -235,6 +324,8 @@
           var g=gainNode.gain.value*Math.pow(TARGET/rms, 0.25);
           g=Math.max(0.4, Math.min(12, g));
           gainNode.gain.setTargetAtTime(g, audioCtx.currentTime, 0.15);
+          var ai=document.getElementById("agcInfo");
+          if(ai) ai.textContent="音量自動調整：ON（現在の増幅 ×"+g.toFixed(1)+"）";
         }
       }, 120);
       return dest.stream;
