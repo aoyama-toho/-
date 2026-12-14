@@ -202,22 +202,51 @@
     }
     return "";
   }
-  function startMeter(){
+  var gainNode=null, agcTimer=null;
+  function buildGraph(){
+    /* 音量の自動調整：マイク→ゲイン（自動）→コンプレッサー→録音 */
     try{
       audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+      if(audioCtx.state==="suspended"){ audioCtx.resume(); }
       var src = audioCtx.createMediaStreamSource(stream);
-      analyser = audioCtx.createAnalyser(); analyser.fftSize=512;
-      src.connect(analyser);
-      var data=new Uint8Array(analyser.frequencyBinCount);
+      gainNode = audioCtx.createGain(); gainNode.gain.value = 2.0;
+      var comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value=-18; comp.knee.value=18; comp.ratio.value=4;
+      comp.attack.value=0.01; comp.release.value=0.25;
+      analyser = audioCtx.createAnalyser(); analyser.fftSize=1024;
+      var dest = audioCtx.createMediaStreamDestination();
+      src.connect(gainNode); gainNode.connect(comp); comp.connect(dest); comp.connect(analyser);
+      var data=new Float32Array(analyser.fftSize);
+      var TARGET=0.11; /* 目標RMS（約-19dBFS） */
       (function loop(){
-        analyser.getByteTimeDomainData(data);
-        var peak=0; for(var i=0;i<data.length;i++){ var v=Math.abs(data[i]-128)/128; if(v>peak)peak=v; }
-        meterEl.style.width = Math.min(100, Math.round(peak*130))+"%";
+        analyser.getFloatTimeDomainData(data);
+        var sum=0, peak=0;
+        for(var i=0;i<data.length;i++){ var v=data[i]; sum+=v*v; var a=Math.abs(v); if(a>peak)peak=a; }
+        var rms=Math.sqrt(sum/data.length);
+        meterEl.style.width = Math.min(100, Math.round(peak*110))+"%";
         raf=requestAnimationFrame(loop);
       })();
-    }catch(e){ /* meter is optional */ }
+      agcTimer=setInterval(function(){
+        if(!analyser || !gainNode) return;
+        analyser.getFloatTimeDomainData(data);
+        var sum=0; for(var i=0;i<data.length;i++){ sum+=data[i]*data[i]; }
+        var rms=Math.sqrt(sum/data.length);
+        if(rms>0.008){ /* 声があるときだけ調整（無音で雑音を上げない） */
+          var g=gainNode.gain.value*Math.pow(TARGET/rms, 0.25);
+          g=Math.max(0.4, Math.min(12, g));
+          gainNode.gain.setTargetAtTime(g, audioCtx.currentTime, 0.15);
+        }
+      }, 120);
+      return dest.stream;
+    }catch(e){ return stream; }
   }
-  function stopMeter(){ if(raf)cancelAnimationFrame(raf); meterEl.style.width="0%"; if(audioCtx){ audioCtx.close().catch(function(){}); audioCtx=null; } }
+  function stopMeter(){
+    if(raf)cancelAnimationFrame(raf);
+    if(agcTimer){ clearInterval(agcTimer); agcTimer=null; }
+    meterEl.style.width="0%";
+    if(audioCtx){ audioCtx.close().catch(function(){}); audioCtx=null; }
+    gainNode=null; analyser=null;
+  }
   async function keepAwake(on){
     try{
       if(on && "wakeLock" in navigator){ wakeLock = await navigator.wakeLock.request("screen"); }
@@ -238,7 +267,7 @@
       return;
     }
     try{
-      stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+      stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
     }catch(e){
       showErr("マイクを使えませんでした。設定アプリ → Safari → マイク で許可してから、もう一度お試しください。");
       return;
@@ -246,17 +275,18 @@
     var mime = pickMime();
     recExt = (mime.indexOf("mp4")>=0) ? "m4a" : (mime.indexOf("ogg")>=0 ? "ogg" : "webm");
     chunks=[];
-    try{ recorder = mime ? new MediaRecorder(stream,{mimeType:mime}) : new MediaRecorder(stream); }
-    catch(e){ recorder = new MediaRecorder(stream); }
+    var recStream = buildGraph();
+    try{ recorder = mime ? new MediaRecorder(recStream,{mimeType:mime}) : new MediaRecorder(recStream); }
+    catch(e){ recorder = new MediaRecorder(recStream); }
     recorder.addEventListener("dataavailable", function(ev){ if(ev.data && ev.data.size>0) chunks.push(ev.data); });
     recorder.addEventListener("stop", onStop);
     recorder.start(250);
     startAt = Date.now();
     tick = setInterval(function(){ timerEl.textContent = fmt(Date.now()-startAt); }, 200);
     setRecordingUI(true);
-    statusEl.textContent="録音中… 静かな部屋で、口元から20cmほどでどうぞ";
+    statusEl.textContent="録音中… 音量は自動で整えています。静かな部屋でどうぞ";
     player.style.display="none"; saveRow.style.display="none";
-    startMeter(); keepAwake(true);
+    keepAwake(true);
   }
   function stopRec(){ if(recorder && recorder.state!=="inactive"){ recorder.stop(); } }
   function onStop(){
