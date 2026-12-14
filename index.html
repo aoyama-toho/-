@@ -96,7 +96,7 @@
         </div>
       </div>
       <div id="memoList"></div>
-      <p class="hint">メモをタップすると開きます。↑↓で並び替え、削除もできます。タイトルに（1/3）のように月/日を付けると一覧に日付が出て、「日付順」で並び替わります。同じ日付が2つあると「重複」と出ます。録音は開いているメモの本文で行います。書く→ボイスメモで録る→「本文と録音を送る」で、本文と録音がまとめてMuseに届きます。</p>
+      <p class="hint">メモをタップすると開きます。↑↓で並び替え、削除もできます。タイトルに（1/3）のように月/日を付けると、その日の投稿に割り当てます。「日付順」で並び替わり、同じ日付が2つあると「重複」と出ます。朗読画面のタイトルには日付は出ません。録音は開いているメモの本文で行います。書く→ボイスメモで録る→「本文と録音を送る」で、本文と録音がまとめてMuseに届きます。</p>
     </div>
     <div class="card">
       <label class="field" for="title">タイトル</label>
@@ -269,8 +269,12 @@
   });
 
   var curLine = -1;
+  function stripDateSuffix(t){
+    var s=(t||"").replace(/[（(]\s*\d{1,2}\s*\/\s*\d{1,2}\s*[）)]\s*$/,"").trim();
+    return s || (t||"").trim();
+  }
   function buildRead(){
-    readTitle.textContent = titleEl.value.trim();
+    readTitle.textContent = stripDateSuffix(titleEl.value.trim());
     readText.innerHTML = "";
     var lines = poemEl.value.replace(/\r\n/g,"\n").split("\n");
     lines.forEach(function(line, i){
