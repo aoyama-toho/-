@@ -10,6 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="朗読レコーダー">
 <meta name="theme-color" content="#f7f3ea">
+<meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -76,27 +77,43 @@
   .memoItem button{padding:6px 10px;font-size:13px;}
   .memoItem .del{color:var(--rec);border-color:#e5b4ab;}
   #agcInfo{font-size:12px;color:var(--muted);margin-top:6px;}
+  #placeBanner{display:none;background:#fdf3d7;border:1px solid #e3cf8f;color:#6b5510;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.65;margin-bottom:12px;}
+  #placeInfo{font-size:12px;color:var(--muted);margin-top:6px;}
+  #memoCount{font-size:12.5px;color:var(--muted);}
 </style>
 </head>
 <body>
 <header>
   <h1>詩の朗読レコーダー</h1>
-  <div class="sub">メモ ⇄ ボイスメモ</div>
+  <div class="sub">メモ ⇄ ボイスメモ｜誰でも無料で使えます</div>
 </header>
 <main>
   <div id="recBanner"><span><span class="dot"></span>録音中です</span><button id="bannerStop" type="button">停止</button></div>
+  <div id="placeBanner">今はブラウザで開いています。メモはホーム画面の「朗読レコーダー」アイコンの中に保存されているので、ここでは空に見えます。記録は消えていません。ホーム画面のアイコンから開いてください。</div>
 
   <section id="memoScreen" class="screen on">
     <div class="card" style="margin-bottom:12px;">
+      <label class="field" style="margin-top:0;">使い方</label>
+      <p class="hint" style="margin-top:4px;">①「メモ」に詩の本文を書く（貼り付けもできます）→ ②「ボイスメモ」に切り替えて、本文を見ながら朗読を録る → ③「本文と録音を送る」で、本文と録音をまとめて送れます。メモと録音はこの端末の中だけに保存され、ほかの人に見られることはありません。</p>
+      <p class="hint">アプリのように使うには、ホーム画面に追加してください。iPhone（Safari）：共有ボタン→「ホーム画面に追加」。Android（Chrome）：メニュー→「ホーム画面に追加」。追加したアイコンから開くと、メモが保存されます。</p>
+    </div>
+    <div class="card" style="margin-bottom:12px;">
       <div class="row" style="justify-content:space-between;margin-top:0;">
-        <label class="field" style="margin:0;">メモ一覧</label>
+        <label class="field" style="margin:0;">メモ一覧 <span id="memoCount"></span></label>
         <div class="row" style="margin:0;">
           <button id="sortDateBtn" type="button">日付順</button>
           <button id="newMemoBtn" class="primary" type="button">＋ 新しいメモ</button>
         </div>
       </div>
       <div id="memoList"></div>
-      <p class="hint">メモをタップすると開きます。↑↓で並び替え、削除もできます。タイトルに（1/3）のように月/日を付けると、その日の投稿に割り当てます。「日付順」で並び替わり、同じ日付が2つあると「重複」と出ます。朗読画面のタイトルには日付は出ません。録音は開いているメモの本文で行います。書く→ボイスメモで録る→「本文と録音を送る」で、本文と録音がまとめてMuseに届きます。</p>
+      <div class="row">
+        <button id="backupBtn" type="button">全メモをバックアップ</button>
+        <button id="restoreBtn" type="button">バックアップを読み込む</button>
+        <button id="updateBtn" type="button">最新版に更新</button>
+        <input type="file" id="restoreFile" accept=".json,.txt" style="display:none">
+      </div>
+      <div id="placeInfo"></div>
+      <p class="hint">メモをタップすると開きます。↑↓で並び替え、削除もできます。タイトルに（1/3）のように月/日を付けると、「日付順」で並び替わり、同じ日付が2つあると「重複」と出ます。朗読画面のタイトルには日付は出ません。録音は開いているメモの本文で行います。書く→ボイスメモで録る→「本文と録音を送る」で、本文と録音をまとめて送れます。</p>
     </div>
     <div class="card">
       <label class="field" for="title">タイトル</label>
@@ -139,7 +156,7 @@
           <button id="saveBtn" type="button">ファイルに保存</button>
           <button id="againBtn" type="button">録り直す</button>
         </div>
-        <p class="hint">「本文と録音を送る」で、開いているメモの本文と録音がまとめてMuseに届きます。行をタップすると、その行が色づいて読み進める目安になります。本文を直したいときは「メモ」に切り替えてください。</p>
+        <p class="hint">「本文と録音を送る」で、開いているメモの本文と録音をまとめて送れます。行をタップすると、その行が色づいて読み進める目安になります。本文を直したいときは「メモ」に切り替えてください。</p>
       </div>
       <div id="err"></div>
     </div>
@@ -199,6 +216,7 @@
     return {key:mo*100+da, label:mo+"/"+da};
   }
   function renderList(){
+    var mc=$("memoCount"); if(mc) mc.textContent="（"+memos.length+"件）";
     memoListEl.innerHTML="";
     var dateCounts={};
     memos.forEach(function(m){ var p=parseDateFromTitle(m.title); if(p) dateCounts[p.key]=(dateCounts[p.key]||0)+1; });
@@ -261,6 +279,63 @@
   });
   loadMemos();
   (function(){ var m=curMemo(); titleEl.value=m.title; poemEl.value=m.body; renderList(); })();
+
+  /* ---- 開いている場所の表示・更新・バックアップ ---- */
+  var isStandalone = (window.navigator.standalone===true) ||
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  if(!isStandalone){ $("placeBanner").style.display="block"; }
+  $("placeInfo").textContent = isStandalone
+    ? "ホーム画面のアプリで開いています。記録はこちらにあります（版：2026-12-18 みんなで使える版）"
+    : "ブラウザで開いています。記録はホーム画面のアイコンの中にあります（版：2026-12-18 みんなで使える版）";
+  $("updateBtn").addEventListener("click", function(){
+    saveMemos();
+    var u = location.pathname + "?v=" + Date.now();
+    location.replace(u);
+  });
+  $("backupBtn").addEventListener("click", async function(){
+    saveMemos();
+    var data = JSON.stringify({app:"poem-recorder", version:1, exported:new Date().toISOString(), memos:memos}, null, 2);
+    var d=new Date(); var pad=function(n){return ("0"+n).slice(-2);};
+    var name="朗読レコーダー_バックアップ_"+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"_"+pad(d.getHours())+pad(d.getMinutes())+".json";
+    var f=new File([data], name, {type:"application/json"});
+    if(navigator.canShare && navigator.canShare({files:[f]})){
+      try{ await navigator.share({files:[f], title:"朗読レコーダーのバックアップ"}); return; }
+      catch(e){ if(e && e.name==="AbortError") return; }
+    }
+    var url=URL.createObjectURL(f);
+    var a=document.createElement("a"); a.href=url; a.download=name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+    alert("バックアップを保存しました。ファイルアプリのダウンロードにあります。");
+  });
+  $("restoreBtn").addEventListener("click", function(){ $("restoreFile").click(); });
+  $("restoreFile").addEventListener("change", function(ev){
+    var file=ev.target.files && ev.target.files[0];
+    if(!file) return;
+    var reader=new FileReader();
+    reader.onload=function(){
+      try{
+        var parsed=JSON.parse(reader.result);
+        var incoming=Array.isArray(parsed)?parsed:parsed.memos;
+        if(!Array.isArray(incoming)) throw new Error("bad");
+        var added=0, updated=0;
+        incoming.forEach(function(m){
+          if(!m || typeof m.body!=="string") return;
+          var ex=memos.filter(function(x){return x.id===m.id;})[0];
+          if(!ex){ memos.push(m); added++; }
+          else if((m.updated||0)>(ex.updated||0)){ ex.title=m.title||""; ex.body=m.body; ex.updated=m.updated; updated++; }
+        });
+        saveMemos();
+        var cur=curMemo(); titleEl.value=cur.title; poemEl.value=cur.body;
+        renderList();
+        alert("読み込みました（追加 "+added+"件・更新 "+updated+"件）。メモは全部で "+memos.length+"件です。");
+      }catch(e){
+        alert("読み込めませんでした。「全メモをバックアップ」で作ったファイルを選んでください。");
+      }
+      ev.target.value="";
+    };
+    reader.readAsText(file);
+  });
   titleEl.addEventListener("input", function(){ var m=curMemo(); m.title=titleEl.value; m.updated=Date.now(); m.sentText=null; m.sentFull=null; saveMemos(); renderList(); });
   poemEl.addEventListener("input", function(){ var m=curMemo(); m.body=poemEl.value; m.updated=Date.now(); m.sentText=null; m.sentFull=null; saveMemos(); renderList(); });
   $("clearBtn").addEventListener("click", function(){
@@ -457,13 +532,13 @@
       try{
         await navigator.share({files:[af,tf], title:title, text:poemText()});
         markSent(true);
-        statusEl.textContent="共有しました。本文と録音が届いたら、こちらで制作を進めます";
+        statusEl.textContent="共有しました。本文と録音を送りました";
       }catch(e){ if(e && e.name!=="AbortError"){ showErr("共有できませんでした。「ファイルに保存」してから、チャットに添付してください。"); } }
     } else if(navigator.canShare && navigator.canShare({files:[af]})){
       try{
         await navigator.share({files:[af], title:title, text:poemText()});
         markSent(true);
-        statusEl.textContent="共有しました。本文と録音が届いたら、こちらで制作を進めます";
+        statusEl.textContent="共有しました。本文と録音を送りました";
       }catch(e){ if(e && e.name!=="AbortError"){ showErr("共有できませんでした。「ファイルに保存」してから、チャットに添付してください。"); } }
     } else {
       showErr("この端末では共有シートが使えませんでした。「ファイルに保存」で本文と録音を保存してから、チャットに添付してください。");
