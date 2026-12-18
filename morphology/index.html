@@ -48,6 +48,11 @@ button:disabled{opacity:.45;cursor:default}
 .btnrow{display:flex;flex-wrap:wrap;align-items:center}
 .status{font-size:14px;margin:10px 0;min-height:1.4em}
 .status.err{color:var(--warn)}
+.progress{height:8px;background:var(--paper2);border-radius:6px;overflow:hidden;margin:8px 0;display:none}
+.progress.on{display:block}
+.progress i{display:block;height:100%;width:35%;background:var(--accent2);border-radius:6px;animation:slide 1.2s ease-in-out infinite alternate}
+@keyframes slide{from{margin-left:0}to{margin-left:65%}}
+.version{font-size:12px;color:var(--ink2);text-align:center;margin-top:6px}
 .status.ok{color:var(--good)}
 details.guide{margin:0}
 details.guide summary{cursor:pointer;font-size:15px;letter-spacing:.06em}
@@ -138,6 +143,7 @@ header h1{font-size:21px}
 <button class="sub" id="clearBtn">入力を消す</button>
 </div>
 <div class="status" id="status"></div>
+<div class="progress" id="progress"><i></i></div>
 
 <h3>リンクから取り込む（試行）</h3>
 <p class="small">noteの記事URLを入れると取得を試みます。ブラウザの制約で取得できない場合は、本文をコピーして上の欄へ貼り付けてください。X（Twitter）の投稿は仕組み上ここからは取得できないため、本文の貼り付けでお願いします。</p>
@@ -189,10 +195,10 @@ header h1{font-size:21px}
 
 <footer>
 <p>詩人専用形態素分析サイト ― 解析はすべてこの端末の中で行われます。</p>
+<p class="version">版：2026-12-18 軽量版（解析は裏側で実行し、画面は固まりません）</p>
 </footer>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js"></script>
 <script>
 "use strict";
 /* ---------- 58種の品詞 ---------- */
@@ -377,48 +383,77 @@ function $(id){return document.getElementById(id);}
 function setStatus(msg,cls){ var el=$("status"); el.textContent=msg; el.className="status"+(cls?" "+cls:"");}
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 
-/* ---------- 解析エンジン ---------- */
-var tokenizer=null, tokenizerLoading=false, tokenizerFailed=false, waiters=[];
+/* ---------- 解析エンジン（裏側＝Web Workerで実行） ---------- */
+var worker=null, workerReady=false, workerFailed=false, workerLoading=false;
+var waiters=[], reqSeq=0, pendingReq={}, loadTimer=null, loadStartedAt=0;
+function setProgress(on){ var el=$("progress"); if(el) el.className="progress"+(on?" on":""); }
+var WORKER_SRC=[
+"var tk=null;",
+"function build(paths,i){",
+" if(i>=paths.length){ postMessage({type:'error'}); return; }",
+" try{ kuromoji.builder({dicPath:paths[i]}).build(function(err,t){ if(err||!t){ build(paths,i+1); return;} tk=t; postMessage({type:'ready'}); }); }catch(e){ build(paths,i+1); }",
+"}",
+"try{ importScripts('https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js'); }catch(e){ try{ importScripts('https://unpkg.com/kuromoji@0.1.2/build/kuromoji.js'); }catch(e2){ postMessage({type:'error'}); } }",
+"if(typeof kuromoji!=='undefined'){ build(['https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/','https://unpkg.com/kuromoji@0.1.2/dict/'],0); }",
+"onmessage=function(ev){ var d=ev.data; if(d.type==='tokenize'){ if(!tk){ postMessage({type:'result',id:d.id,raw:null}); return;} try{ postMessage({type:'result',id:d.id,raw:tk.tokenize(d.text)}); }catch(e){ postMessage({type:'result',id:d.id,raw:null}); } } };"
+].join("\n");
+function finishLoad(ok){
+  if(loadTimer){ clearInterval(loadTimer); loadTimer=null; }
+  workerLoading=false; setProgress(false);
+  if(ok){ workerReady=true; } else { workerFailed=true; }
+  var w=waiters; waiters=[];
+  w.forEach(function(f){f();});
+}
 function ensureTokenizer(cb){
-if(tokenizer||tokenizerFailed){ cb(); return;}
-waiters.push(cb);
-if(tokenizerLoading) return;
-tokenizerLoading=true;
-setStatus("辞書を読み込んでいます。初回は少し時間がかかります…");
-function done(){
-tokenizerLoading=false;
-var w=waiters; waiters=[];
-w.forEach(function(f){f();});
+  if(workerReady||workerFailed){ cb(); return; }
+  waiters.push(cb);
+  if(workerLoading) return;
+  workerLoading=true; loadStartedAt=Date.now(); setProgress(true);
+  setStatus("辞書を裏側で読み込んでいます。画面はそのまま使えます…（0秒）");
+  loadTimer=setInterval(function(){
+    var sec=Math.round((Date.now()-loadStartedAt)/1000);
+    setStatus("辞書を裏側で読み込んでいます。画面はそのまま使えます…（"+sec+"秒）");
+    if(sec>=60 && !workerReady){
+      if(worker){ try{worker.terminate();}catch(e){} worker=null; }
+      finishLoad(false);
+    }
+  },1000);
+  try{
+    worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:"text/javascript"})));
+  }catch(e){ finishLoad(false); return; }
+  worker.onmessage=function(ev){
+    var d=ev.data||{};
+    if(d.type==="ready"){ finishLoad(true); return; }
+    if(d.type==="error"){ finishLoad(false); return; }
+    if(d.type==="result"){
+      var cb2=pendingReq[d.id]; delete pendingReq[d.id];
+      if(cb2) cb2(d.raw);
+    }
+  };
+  worker.onerror=function(){ if(!workerReady) finishLoad(false); };
 }
-function tryBuild(dicPath, next){
-try{
-kuromoji.builder({dicPath:dicPath}).build(function(err,tk){
-if(err||!tk){ next(); return;}
-tokenizer=tk; done();
-});
-}catch(e){ next();}
+function tokenizeAsync(text, cb){
+  if(!workerReady||!worker){ cb(fallbackTokens(text)); return; }
+  var id=++reqSeq;
+  pendingReq[id]=function(raw){ cb(raw? toTokens(raw): fallbackTokens(text)); };
+  worker.postMessage({type:"tokenize",id:id,text:text});
 }
-if(typeof kuromoji==="undefined"){ tokenizerFailed=true; done(); return;}
-tryBuild("https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/", function(){
-tryBuild("https://unpkg.com/kuromoji@0.1.2/dict/", function(){
-tokenizerFailed=true; done();
-});
-});
+function analyzePoetAsync(name, done){
+  var poems=store.poets[name].poems;
+  var poemTokens=[], idx=0;
+  setProgress(true);
+  function step(){
+    if(idx>=poems.length){
+      var all=[]; poemTokens.forEach(function(tk){ all=all.concat(tk); });
+      analysisCache[name]={poemTokens:poemTokens,tokens:all};
+      setProgress(false); done(); return;
+    }
+    setStatus("分析しています… "+(idx+1)+" / "+poems.length+"編");
+    tokenizeAsync(poems[idx].text, function(tk){ poemTokens.push(tk); idx++; setTimeout(step,0); });
+  }
+  step();
 }
-function analyzeText(text){
-if(tokenizer) return toTokens(tokenizer.tokenize(text));
-return fallbackTokens(text);
-}
-function analyzePoet(name){
-var poems=store.poets[name].poems;
-var poemTokens=[], all=[];
-poems.forEach(function(p){
-var tk=analyzeText(p.text);
-poemTokens.push(tk); all=all.concat(tk);
-});
-analysisCache[name]={poemTokens:poemTokens,tokens:all};
-return analysisCache[name];
-}
+function analyzePoet(name){ /* 互換用：キャッシュがあれば返す */ return analysisCache[name]; }
 
 /* ---------- 取り込み ---------- */
 function parseBlocks(text, defaultTitle){
@@ -456,9 +491,10 @@ currentPoet=name;
 renderPoetBar();
 setStatus("分析しています…");
 ensureTokenizer(function(){
-analyzePoet(name);
+analyzePoetAsync(name,function(){
 renderAnalysis(name);
-setStatus(name+"："+added+"編を取り込んで保存しました（全"+store.poets[name].poems.length+"編）。"+(tokenizerFailed?"辞書が読めなかったため簡易解析で表示しています。通信の良い場所で開き直すと本解析になります。":""), tokenizerFailed?"err":"ok");
+setStatus(name+"："+added+"編を取り込んで保存しました（全"+store.poets[name].poems.length+"編）。"+(workerFailed?"辞書が読めなかったため簡易解析で表示しています。通信の良い場所で開き直すと本解析になります。":""), workerFailed?"err":"ok");
+});
 });
 });
 $("fileBtn").addEventListener("click",function(){ $("fileInput").click();});
@@ -477,8 +513,9 @@ if(--pending===0){
 var added=addPoems(name,all); currentPoet=name; renderPoetBar();
 setStatus("分析しています…");
 ensureTokenizer(function(){
-analyzePoet(name); renderAnalysis(name);
+analyzePoetAsync(name,function(){ renderAnalysis(name);
 setStatus(name+"：ファイルから"+added+"編を取り込んで保存しました。","ok");
+});
 });
 }
 };
@@ -542,9 +579,11 @@ if(!names.length){ $("analysis").classList.add("hidden");}
 function selectPoet(name){
 currentPoet=name; renderPoetBar();
 setStatus("分析しています…");
+if(analysisCache[name]){ renderAnalysis(name); setStatus(""); return; }
 ensureTokenizer(function(){
-analyzePoet(name); renderAnalysis(name);
-setStatus(tokenizerFailed?"辞書が読めなかったため簡易解析で表示しています。":"", tokenizerFailed?"err":"");
+analyzePoetAsync(name,function(){ renderAnalysis(name);
+setStatus(workerFailed?"辞書が読めなかったため簡易解析で表示しています。通信の良い場所で開き直すと本解析になります。":"", workerFailed?"err":"");
+});
 });
 }
 function countBy(tokens, keyFn){
@@ -631,13 +670,27 @@ $("treeBox").innerHTML=treeHtml||"<p class='small'>語彙がありません。</
 var listHtml="";
 poems.forEach(function(p,idx){
 var tk=data.poemTokens[idx]||[];
-listHtml+='<div class="poem"><h4>'+esc(p.title||("詩"+(idx+1)))+'</h4><div class="meta">'+tk.length+'形態素</div><div class="tokens" data-poem="'+idx+'">'+
-tk.map(function(t,ti){ return '<span class="tok" data-tok="'+ti+'">'+esc(t.surface)+'<small>'+esc(t.label)+'</small></span>';}).join("")+
-'</div><div class="tokdetail" id="tokdetail-'+idx+'"></div>'+
+listHtml+='<div class="poem"><h4>'+esc(p.title||("詩"+(idx+1)))+'</h4><div class="meta">'+tk.length+'形態素</div>'+
+'<div class="btnrow"><button class="sub" data-showtok="'+idx+'">言葉を見る</button></div>'+
+'<div class="tokens" data-poem="'+idx+'" style="display:none"></div><div class="tokdetail" id="tokdetail-'+idx+'"></div>'+
 '<div class="btnrow"><button class="del" data-delpoem="'+idx+'">この詩を消す</button></div></div>';
 });
 $("poemList").innerHTML=listHtml;
-Array.prototype.forEach.call(document.querySelectorAll(".tok"),function(el){
+Array.prototype.forEach.call(document.querySelectorAll("[data-showtok]"),function(btn){
+btn.addEventListener("click",function(){
+var pidx=+btn.getAttribute("data-showtok");
+var box=document.querySelector('.tokens[data-poem="'+pidx+'"]');
+if(box.style.display!=="none"){ box.style.display="none"; btn.textContent="言葉を見る"; return; }
+if(!box.innerHTML){
+var tk2=data.poemTokens[pidx]||[];
+box.innerHTML=tk2.map(function(t,ti){ return '<span class="tok" data-tok="'+ti+'">'+esc(t.surface)+'<small>'+esc(t.label)+'</small></span>';}).join("");
+bindToks(box,name);
+}
+box.style.display="block"; btn.textContent="言葉を閉じる";
+});
+});
+function bindToks(scope,name){
+Array.prototype.forEach.call(scope.querySelectorAll(".tok"),function(el){
 el.addEventListener("click",function(){
 var poemIdx=+el.parentNode.getAttribute("data-poem");
 var tokIdx=+el.getAttribute("data-tok");
@@ -649,13 +702,14 @@ d.style.display="block";
 d.innerHTML="「"+esc(t.surface)+"」　基本形："+esc(t.basic)+"　品詞："+esc(t.label)+(t.reading?"　読み："+esc(t.reading):"");
 });
 });
+}
 Array.prototype.forEach.call(document.querySelectorAll("[data-delpoem]"),function(el){
 el.addEventListener("click",function(){
 var idx=+el.getAttribute("data-delpoem");
 store.poets[name].poems.splice(idx,1);
 if(!store.poets[name].poems.length){ delete store.poets[name]; currentPoet=null;}
 saveStore(); delete analysisCache[name]; renderPoetBar();
-if(currentPoet){ analyzePoet(name); renderAnalysis(name);}
+if(currentPoet){ analyzePoetAsync(name,function(){ renderAnalysis(name); }); }
 setStatus("詩を1編消しました。","ok");
 });
 });
@@ -726,8 +780,7 @@ $("backupStatus").textContent="すべての保存を消しました。"; $("back
 
 /* ---------- 初期表示 ---------- */
 renderPoetBar();
-var firstNames=Object.keys(store.poets);
-if(firstNames.length){ selectPoet(firstNames[0]);}
+if(Object.keys(store.poets).length){ setStatus("保存した詩人の名前を押すと、分析が始まります。"); }
 </script>
 </body>
 </html>
