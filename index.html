@@ -109,11 +109,13 @@
           <button id="fontUp" type="button" aria-label="文字を大きく">A＋</button>
         </div>
         <div class="row" style="margin:0;">
+          <button id="copyTextBtn" type="button">本文をコピー</button>
+          <button id="pasteTextBtn" type="button">貼り付け</button>
           <button id="shareTextBtn" class="primary" type="button">本文だけ送る</button>
           <button id="clearBtn" type="button">本文を消す</button>
         </div>
       </div>
-      <p class="hint">本文はこの端末の中だけに保存されます。録音は下の「ボイスメモ」画面でできます。画面を切り替えても録音は止まりません。本文だけ先に送りたいときは「本文だけ送る」を使ってください。</p>
+      <p class="hint">本文はこの端末の中だけに保存されます。録音は下の「ボイスメモ」画面でできます。画面を切り替えても録音は止まりません。本文だけ先に送りたいときは「本文だけ送る」を使ってください。「本文をコピー」で本文をコピーして、チャットなどへ貼り付けることもできます。</p>
     </div>
   </section>
 
@@ -465,6 +467,39 @@
       }catch(e){ if(e && e.name!=="AbortError"){ showErr("共有できませんでした。「ファイルに保存」してから、チャットに添付してください。"); } }
     } else {
       showErr("この端末では共有シートが使えませんでした。「ファイルに保存」で本文と録音を保存してから、チャットに添付してください。");
+    }
+  });
+  $("copyTextBtn").addEventListener("click", async function(){
+    var t=poemText();
+    if(!t.trim()){ alert("本文が空です。先に詩を書いてください。"); return; }
+    var done=false;
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      try{ await navigator.clipboard.writeText(t); done=true; }catch(e){}
+    }
+    if(!done){
+      poemEl.focus(); poemEl.select();
+      try{ done=document.execCommand("copy"); }catch(e){}
+    }
+    if(done){ alert("本文をコピーしました。貼り付けたい場所で長押し→ペーストしてください。"); }
+    else { alert("コピーできませんでした。本文を長押しで選んでコピーしてください。"); }
+  });
+  $("pasteTextBtn").addEventListener("click", async function(){
+    if(!(navigator.clipboard && navigator.clipboard.readText)){
+      alert("この端末ではボタンで貼り付けできません。本文の欄を長押し→ペーストしてください。");
+      poemEl.focus();
+      return;
+    }
+    try{
+      var t=await navigator.clipboard.readText();
+      if(!t){ alert("コピーされた文字がありませんでした。"); return; }
+      var s=poemEl.selectionStart||0, e=poemEl.selectionEnd||0;
+      poemEl.value=poemEl.value.slice(0,s)+t+poemEl.value.slice(e);
+      poemEl.focus();
+      poemEl.selectionStart=poemEl.selectionEnd=s+t.length;
+      poemEl.dispatchEvent(new Event("input",{bubbles:true}));
+    }catch(err){
+      alert("貼り付けできませんでした。本文の欄を長押し→ペーストしてください。");
+      poemEl.focus();
     }
   });
   $("shareTextBtn").addEventListener("click", async function(){
