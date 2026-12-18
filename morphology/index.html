@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f3ea">
+<title>詩人専用形態素分析サイト</title>
+<meta name="description" content="詩を貼ると、言葉が58種の品詞に分かれ、頻出語彙と語彙の木、その詩人の特徴が見えてきます。解析はすべてこの端末の中で行われます。">
+<style>
+:root{
+--paper:#f7f3ea; --paper2:#efe8d8; --ink:#2b2620; --ink2:#6b6154;
+--accent:#7a5c3e; --accent2:#a98a5f; --line:#ddd2bd; --card:#fffdf7;
+--chip:#f1ead9; --good:#4c7a52; --warn:#a3542e;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+margin:0; background:var(--paper); color:var(--ink);
+font-family:"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif;
+line-height:1.7; font-size:16px;
+}
+.wrap{max-width:860px;margin:0 auto;padding:20px 16px 64px}
+header{text-align:center;padding:28px 0 8px}
+header h1{font-size:26px;letter-spacing:.14em;margin:0 0 6px;font-weight:600}
+header p{margin:0;color:var(--ink2);font-size:14px}
+.rule{width:64px;height:1px;background:var(--accent2);margin:16px auto}
+.card{
+background:var(--card);border:1px solid var(--line);border-radius:14px;
+padding:18px 16px;margin:16px 0;box-shadow:0 1px 4px rgba(60,45,20,.05);
+}
+.card h2{font-size:17px;margin:0 0 10px;letter-spacing:.08em;font-weight:600}
+.card h3{font-size:15px;margin:18px 0 8px;letter-spacing:.06em}
+.small{font-size:13px;color:var(--ink2)}
+label{display:block;font-size:13px;color:var(--ink2);margin:12px 0 4px}
+input[type=text],input[type=url],textarea{
+width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+background:#fff;font-family:inherit;font-size:16px;color:var(--ink);
+}
+textarea{min-height:170px;resize:vertical;line-height:1.8}
+button{
+font-family:inherit;font-size:15px;cursor:pointer;border-radius:999px;
+border:1px solid var(--accent);background:var(--accent);color:#fff;
+padding:10px 20px;margin:6px 6px 6px 0;
+}
+button.sub{background:transparent;color:var(--accent)}
+button:active{opacity:.75}
+button:disabled{opacity:.45;cursor:default}
+.btnrow{display:flex;flex-wrap:wrap;align-items:center}
+.status{font-size:14px;margin:10px 0;min-height:1.4em}
+.status.err{color:var(--warn)}
+.status.ok{color:var(--good)}
+details.guide{margin:0}
+details.guide summary{cursor:pointer;font-size:15px;letter-spacing:.06em}
+details.guide.body{font-size:14px;color:var(--ink);margin-top:8px}
+details.guide ol{padding-left:1.4em;margin:6px 0}
+.poetbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.poetchip{
+border:1px solid var(--accent2);border-radius:999px;padding:6px 14px;
+background:#fff;cursor:pointer;font-size:15px;color:var(--ink);
+}
+.poetchip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:10px 0}
+.stat{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
+.stat.n{font-size:22px;font-weight:600}
+.stat.l{font-size:12px;color:var(--ink2)}
+.bar-row{display:grid;grid-template-columns:9.5em 1fr 3.2em;gap:8px;align-items:center;margin:4px 0;font-size:14px}
+.bar-track{background:var(--paper2);border-radius:6px;height:14px;overflow:hidden}
+.bar-fill{background:var(--accent2);height:100%;border-radius:6px}
+.bar-row.cnt{text-align:right;color:var(--ink2)}
+.toggle{display:inline-flex;border:1px solid var(--accent2);border-radius:999px;overflow:hidden;margin:6px 0}
+.toggle button{margin:0;border:none;border-radius:0;background:#fff;color:var(--accent);padding:7px 14px;font-size:13px}
+.toggle button.on{background:var(--accent);color:#fff}
+details.tree{border:1px solid var(--line);border-radius:10px;margin:6px 0;background:#fff}
+details.tree summary{cursor:pointer;padding:8px 12px;font-size:15px}
+.treewords{padding:4px 12px 12px;display:flex;flex-wrap:wrap;gap:6px}
+.wordchip{background:var(--chip);border-radius:8px;padding:2px 9px;font-size:14px}
+.wordchip b{color:var(--accent);font-weight:600}
+.poem{border:1px solid var(--line);border-radius:10px;background:#fff;padding:12px;margin:10px 0}
+.poem h4{margin:0 0 6px;font-size:15px}
+.poem.meta{font-size:12px;color:var(--ink2)}
+.tokens{margin-top:8px;line-height:2.1}
+.tok{
+display:inline-block;background:var(--chip);border-radius:7px;padding:1px 7px;margin:2px 2px;
+font-size:14px;cursor:pointer;border:1px solid transparent;
+}
+.tok small{display:block;font-size:10px;color:var(--ink2);line-height:1.2;text-align:center}
+.tok.sel{border-color:var(--accent);background:#fff}
+.tokdetail{font-size:14px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;display:none}
+.feature{font-size:15px;background:var(--paper);border-left:3px solid var(--accent2);padding:12px 14px;border-radius:0 10px 10px 0;margin:10px 0}
+.feature p{margin:6px 0}
+.del{color:var(--warn);border-color:var(--warn);background:transparent;font-size:13px;padding:5px 12px}
+footer{text-align:center;color:var(--ink2);font-size:13px;margin-top:28px}
+.hidden{display:none}
+@media (max-width:560px){
+header h1{font-size:21px}
+.bar-row{grid-template-columns:8em 1fr 2.8em;font-size:13px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>詩人専用形態素分析サイト</h1>
+<p>詩の言葉を58種の品詞に分け、頻出語彙と語彙の木、その詩人の特徴を見ます</p>
+<div class="rule"></div>
+</header>
+
+<section class="card">
+<details class="guide">
+<summary>使い方</summary>
+<div class="body">
+<ol>
+<li>詩人名を入れ、詩の本文を貼り付けます。複数編は行に「---」と書いて区切ります。各編の1行目に「# タイトル」と書くと題名になります。</li>
+<li>「分析して保存」を押すと、この端末の中で形態素解析が走り、結果が表示されます。初回は辞書の読み込みに少し時間がかかります。</li>
+<li>詩人ごとに保存されるので、次に開いたときも残っています。詩人を切り替えて比べられます。</li>
+<li>テキストファイル（.txt）の読み込みもできます。ファイル名が題名になります。</li>
+</ol>
+<p><strong>データはこの端末の中だけに保存されます。</strong>詩の本文が外部へ送られることはありません。機種変更などのときは、下の「バックアップ」で書き出して移せます。</p>
+<p>noteやXのリンクからの自動取得は、ブラウザの制約でできないことがあります。その場合は、投稿本文をコピーして貼り付けてください。</p>
+</div>
+</details>
+</section>
+
+<section class="card">
+<h2>詩を取り込む</h2>
+<label for="poetName">詩人名</label>
+<input type="text" id="poetName" list="poetList" placeholder="例：青山杜甫" autocomplete="off">
+<datalist id="poetList"></datalist>
+<label for="poemTitle">題名（1編だけ取り込むとき。複数編は各編の「# 題名」行）</label>
+<input type="text" id="poemTitle" placeholder="例：朝の窓" autocomplete="off">
+<label for="poemText">詩の本文（複数編は「---」の行で区切る）</label>
+<textarea id="poemText" placeholder="ここに詩を貼り付けます"></textarea>
+<div class="btnrow">
+<button id="analyzeBtn">分析して保存</button>
+<button class="sub" id="fileBtn">テキストファイルを読む</button>
+<input type="file" id="fileInput" accept=".txt,text/plain" multiple class="hidden">
+<button class="sub" id="sampleBtn">見本の詩を入れる</button>
+<button class="sub" id="clearBtn">入力を消す</button>
+</div>
+<div class="status" id="status"></div>
+
+<h3>リンクから取り込む（試行）</h3>
+<p class="small">noteの記事URLを入れると取得を試みます。ブラウザの制約で取得できない場合は、本文をコピーして上の欄へ貼り付けてください。X（Twitter）の投稿は仕組み上ここからは取得できないため、本文の貼り付けでお願いします。</p>
+<input type="url" id="linkUrl" placeholder="https://note.com/…/n/…">
+<div class="btnrow">
+<button class="sub" id="linkBtn">リンクから取得を試す</button>
+</div>
+<div class="status" id="linkStatus"></div>
+</section>
+
+<section class="card" id="poetsCard">
+<h2>保存した詩人</h2>
+<div class="poetbar" id="poetBar"></div>
+<p class="small" id="poetEmpty">まだ保存がありません。上の欄から詩を取り込んでください。</p>
+<div id="analysis" class="hidden">
+<div class="statgrid" id="statGrid"></div>
+<h3>特徴の要約</h3>
+<div class="feature" id="featureBox"></div>
+<h3>頻出語彙</h3>
+<div class="toggle" id="freqToggle">
+<button data-mode="indep" class="on">自立語のみ</button>
+<button data-mode="all">助詞・助動詞も含む</button>
+</div>
+<div id="freqList"></div>
+<h3>品詞の割合</h3>
+<p class="small" id="posCountNote"></p>
+<div id="posList"></div>
+<h3>語彙の木（品詞 → 語）</h3>
+<div id="treeBox"></div>
+<h3>詩の一覧（言葉をタップすると詳細）</h3>
+<div id="poemList"></div>
+<div class="btnrow">
+<button class="del" id="deletePoetBtn">この詩人の保存を消す</button>
+</div>
+</div>
+</section>
+
+<section class="card">
+<h2>バックアップ</h2>
+<p class="small">保存した詩人と詩をファイルに書き出したり、読み込んだりできます。データはこの端末の中だけに保存されます。</p>
+<div class="btnrow">
+<button class="sub" id="exportBtn">バックアップを書き出す</button>
+<button class="sub" id="importBtn">バックアップを読み込む</button>
+<input type="file" id="importInput" accept=".json,application/json" class="hidden">
+<button class="del" id="wipeBtn">すべての保存を消す</button>
+</div>
+<div class="status" id="backupStatus"></div>
+</section>
+
+<footer>
+<p>詩人専用形態素分析サイト ― 解析はすべてこの端末の中で行われます。</p>
+</footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js"></script>
+<script>
+"use strict";
+/* ---------- 58種の品詞 ---------- */
+var POS58 = [
+"名詞・一般","名詞・固有名詞","名詞・代名詞","名詞・数詞","名詞・サ変名詞",
+"名詞・形容動詞語幹","名詞・副詞可能","名詞・非自立","名詞・接尾","名詞・その他",
+"動詞・自立","動詞・非自立","動詞・接尾",
+"形容詞・自立","形容詞・非自立","形容詞・接尾",
+"副詞・一般","副詞・助詞類接続","連体詞","接続詞","感動詞",
+"助詞・格","助詞・係","助詞・副","助詞・接続","助詞・終","助詞・並立",
+"助詞・連体化","助詞・副詞化","助詞・引用","助詞・準体",
+"助動詞・断定","助動詞・過去・完了","助動詞・否定","助動詞・受身・可能",
+"助動詞・使役","助動詞・希望","助動詞・推量・意志","助動詞・様態・伝聞",
+"助動詞・丁寧","助動詞・その他",
+"接頭辞・名詞的","接頭辞・動詞的","接頭辞・形容詞的","接頭辞・数詞的",
+"接尾辞・名詞的","接尾辞・動詞的","接尾辞・形容詞的","接尾辞・助数詞",
+"記号・読点","記号・句点","記号・括弧","記号・一般","記号・空白",
+"フィラー","形容動詞・一般","形容動詞・副詞形","その他・未知語"
+];
+var INDEP = {};
+["名詞・一般","名詞・固有名詞","名詞・代名詞","名詞・数詞","名詞・サ変名詞",
+"名詞・形容動詞語幹","名詞・副詞可能","名詞・その他",
+"動詞・自立","形容詞・自立","副詞・一般","副詞・助詞類接続",
+"連体詞","接続詞","感動詞","形容動詞・一般","形容動詞・副詞形"
+].forEach(function(k){INDEP[k]=1;});
+
+function auxLabel(basic){
+if(basic==="だ"||basic==="である") return "助動詞・断定";
+if(basic==="です"||basic==="ます") return "助動詞・丁寧";
+if(basic==="た") return "助動詞・過去・完了";
+if(basic==="ない"||basic==="ぬ"||basic==="ん") return "助動詞・否定";
+if(basic==="れる"||basic==="られる") return "助動詞・受身・可能";
+if(basic==="せる"||basic==="させる") return "助動詞・使役";
+if(basic==="たい"||basic==="たがる") return "助動詞・希望";
+if(basic==="う"||basic==="よう"||basic==="まい"||basic==="だろう"||basic==="でしょう"||basic==="べし") return "助動詞・推量・意志";
+if(basic==="そう"||basic==="らしい"||basic==="ようだ") return "助動詞・様態・伝聞";
+return "助動詞・その他";
+}
+function mapPOS(t, prev){
+var pos=t.pos, d1=t.pos_detail_1||"", d2=t.pos_detail_2||"", basic=t.basic_form||t.surface_form;
+if(pos==="名詞"){
+if(d1==="固有名詞") return "名詞・固有名詞";
+if(d1==="代名詞") return "名詞・代名詞";
+if(d1==="数") return "名詞・数詞";
+if(d1==="サ変接続") return "名詞・サ変名詞";
+if(d1==="形容動詞語幹") return "名詞・形容動詞語幹";
+if(d1==="副詞可能") return "名詞・副詞可能";
+if(d1==="非自立") return "名詞・非自立";
+if(d1==="接尾"){
+if(d2==="助数詞") return "接尾辞・助数詞";
+if(/^(たち|ら|ども|達)$/.test(t.surface_form)) return "接尾辞・名詞的";
+return "名詞・接尾";
+}
+if(d1==="一般") return "名詞・一般";
+return "名詞・その他";
+}
+if(pos==="動詞"){
+if(d1==="自立") return "動詞・自立";
+if(d1==="非自立") return "動詞・非自立";
+if(d1==="接尾") return "動詞・接尾";
+return "動詞・自立";
+}
+if(pos==="形容詞"){
+if(d1==="自立") return "形容詞・自立";
+if(d1==="非自立") return "形容詞・非自立";
+if(d1==="接尾") return "形容詞・接尾";
+return "形容詞・自立";
+}
+if(pos==="副詞") return d1==="助詞類接続"? "副詞・助詞類接続": "副詞・一般";
+if(pos==="連体詞") return "連体詞";
+if(pos==="接続詞") return "接続詞";
+if(pos==="感動詞") return "感動詞";
+if(pos==="助詞"){
+if(d1==="格助詞"){
+if(d2==="引用") return "助詞・引用";
+if(t.surface_form==="の" && prev && (prev.pos==="動詞"||prev.pos==="形容詞")) return "助詞・準体";
+return "助詞・格";
+}
+if(d1==="係助詞") return "助詞・係";
+if(d1==="副助詞") return "助詞・副";
+if(d1==="接続助詞") return "助詞・接続";
+if(d1==="終助詞") return "助詞・終";
+if(d1==="並立助詞") return "助詞・並立";
+if(d1==="連体化") return "助詞・連体化";
+if(d1==="副詞化") return "助詞・副詞化";
+if(d1==="副助詞／並立助詞／終助詞") return "助詞・副";
+return "助詞・格";
+}
+if(pos==="助動詞") return auxLabel(basic);
+if(pos==="接頭詞"){
+if(d1==="名詞接続") return "接頭辞・名詞的";
+if(d1==="動詞接続") return "接頭辞・動詞的";
+if(d1==="形容詞接続") return "接頭辞・形容詞的";
+if(d1==="数接続") return "接頭辞・数詞的";
+return "接頭辞・名詞的";
+}
+if(pos==="記号"){
+if(d1==="読点") return "記号・読点";
+if(d1==="句点") return "記号・句点";
+if(d1==="括弧開"||d1==="括弧閉") return "記号・括弧";
+if(d1==="空白") return "記号・空白";
+return "記号・一般";
+}
+if(pos==="フィラー") return "フィラー";
+return "その他・未知語";
+}
+function toTokens(raw){
+var out=[], i, t, prev=null;
+for(i=0;i<raw.length;i++){
+t=raw[i];
+var label=mapPOS(t,prev);
+var tok={surface:t.surface_form,basic:(t.basic_form&&t.basic_form!=="*")?t.basic_form:t.surface_form,
+reading:(t.reading&&t.reading!=="*")?t.reading:"",label:label,rawPos:t.pos};
+/* 形容動詞語幹＋だ／な／に の結合 */
+if(label==="名詞・形容動詞語幹" && i+1<raw.length){
+var nx=raw[i+1];
+if(nx.pos==="助動詞" && (nx.basic_form==="だ"||nx.basic_form==="である"||nx.basic_form==="です")){
+tok.surface+=nx.surface_form; tok.basic=tok.basic+"だ"; tok.label="形容動詞・一般";
+tok.reading=(tok.reading||"")+(nx.reading&&nx.reading!=="*"?nx.reading:"");
+out.push(tok); prev=nx; i++; continue;
+}
+if(nx.pos==="助詞" && nx.pos_detail_1==="副詞化"){
+tok.surface+=nx.surface_form; tok.basic=tok.basic+"だ"; tok.label="形容動詞・副詞形";
+out.push(tok); prev=nx; i++; continue;
+}
+}
+out.push(tok); prev=t;
+}
+return out;
+}
+/* ---------- 簡易解析（辞書が読めないとき） ---------- */
+function fallbackTokens(text){
+var particles=["から","まで","より","ほど","だけ","しか","こそ","でも","には","とは","として","について","を","が","は","に","へ","と","も","の","で","や","か","ね","よ","な","て","ば","し"];
+var auxes=["である","です","ます","ました","ない","なかった","たい","れる","られる","せる","させる","だろう","よう","そう","らしい","た","だ"];
+var toks=[], rest=text;
+var re=/^([、。！？!?・…「」『』（）()\s]+|[A-Za-z0-9]+|[ァ-ヶー]+|[一-龠々]+|[ぁ-ん]+|.)/;
+while(rest.length){
+var m=rest.match(re); if(!m) break;
+var s=m[1]; rest=rest.slice(s.length);
+if(/^\s+$/.test(s)) continue;
+var label="その他・未知語", basic=s;
+if(/^[、。]$/.test(s)) label=s==="、"?"記号・読点":"記号・句点";
+else if(/^[！？!?・…「」『』（）()]$/.test(s)) label="記号・一般";
+else if(auxes.indexOf(s)>=0) label=auxLabel(s);
+else if(particles.indexOf(s)>=0) label="助詞・格";
+else if(/^[一-龠々]+$/.test(s)||/^[ァ-ヶー]+$/.test(s)) label="名詞・一般";
+else if(/^[ぁ-ん]+$/.test(s)){
+var hit=null;
+for(var i=0;i<auxes.length;i++){ if(s.length>auxes[i].length && s.slice(-auxes[i].length)===auxes[i]){hit=auxes[i];break;}}
+if(hit){ toks.push({surface:s.slice(0,-hit.length),basic:s.slice(0,-hit.length),reading:"",label:"動詞・自立",rawPos:"動詞"});
+toks.push({surface:hit,basic:hit,reading:"",label:auxLabel(hit),rawPos:"助動詞"}); continue;}
+var seg=s, parts=[], pset=["の","が","は","を","に","へ","と","も","で","か","ね","よ","や"];
+while(seg.length>2){
+var cut=-1;
+for(var j=1;j<seg.length;j++){ if(pset.indexOf(seg.charAt(j))>=0){ cut=j; break; } }
+if(cut<0) break;
+parts.push(seg.slice(0,cut)); parts.push(seg.charAt(cut)); seg=seg.slice(cut+1);
+}
+if(parts.length){ parts.push(seg);
+parts.forEach(function(pp){ if(pp) toks.push({surface:pp,basic:pp,reading:"",label:pset.indexOf(pp)>=0?"助詞・格":"動詞・自立",rawPos:""}); });
+continue;
+}
+label="動詞・自立";
+}
+toks.push({surface:s,basic:basic,reading:"",label:label,rawPos:""});
+}
+return toks;
+}
+/* ---------- 保存 ---------- */
+var LS_KEY="morphology_poets_v1";
+function loadStore(){
+try{ var s=JSON.parse(localStorage.getItem(LS_KEY)||"null"); if(s&&s.poets) return s;}catch(e){}
+return {poets:{}};
+}
+function saveStore(){ try{ localStorage.setItem(LS_KEY,JSON.stringify(store));}catch(e){ setStatus("保存できませんでした。端末の空き容量を確認してください。","err");}}
+var store=loadStore();
+var currentPoet=null;
+var analysisCache={}; /* poetName -> {poemTokens:[...], tokens:[...]} */
+var freqMode="indep";
+
+function $(id){return document.getElementById(id);}
+function setStatus(msg,cls){ var el=$("status"); el.textContent=msg; el.className="status"+(cls?" "+cls:"");}
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+
+/* ---------- 解析エンジン ---------- */
+var tokenizer=null, tokenizerLoading=false, tokenizerFailed=false, waiters=[];
+function ensureTokenizer(cb){
+if(tokenizer||tokenizerFailed){ cb(); return;}
+waiters.push(cb);
+if(tokenizerLoading) return;
+tokenizerLoading=true;
+setStatus("辞書を読み込んでいます。初回は少し時間がかかります…");
+function done(){
+tokenizerLoading=false;
+var w=waiters; waiters=[];
+w.forEach(function(f){f();});
+}
+function tryBuild(dicPath, next){
+try{
+kuromoji.builder({dicPath:dicPath}).build(function(err,tk){
+if(err||!tk){ next(); return;}
+tokenizer=tk; done();
+});
+}catch(e){ next();}
+}
+if(typeof kuromoji==="undefined"){ tokenizerFailed=true; done(); return;}
+tryBuild("https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/", function(){
+tryBuild("https://unpkg.com/kuromoji@0.1.2/dict/", function(){
+tokenizerFailed=true; done();
+});
+});
+}
+function analyzeText(text){
+if(tokenizer) return toTokens(tokenizer.tokenize(text));
+return fallbackTokens(text);
+}
+function analyzePoet(name){
+var poems=store.poets[name].poems;
+var poemTokens=[], all=[];
+poems.forEach(function(p){
+var tk=analyzeText(p.text);
+poemTokens.push(tk); all=all.concat(tk);
+});
+analysisCache[name]={poemTokens:poemTokens,tokens:all};
+return analysisCache[name];
+}
+
+/* ---------- 取り込み ---------- */
+function parseBlocks(text, defaultTitle){
+var blocks=text.split(/^\s*---\s*$/m).map(function(b){return b.trim();}).filter(function(b){return b.length;});
+return blocks.map(function(b,i){
+var lines=b.split(/\n/);
+var title="";
+if(lines[0] && lines[0].trim().charAt(0)==="#"){
+title=lines[0].trim().replace(/^#+\s*/,""); lines=lines.slice(1);
+}
+var body=lines.join("\n").trim();
+if(!title) title=(blocks.length===1&&defaultTitle)?defaultTitle:("詩"+(i+1));
+return {title:title,text:body,addedAt:new Date().toISOString()};
+}).filter(function(p){return p.text.length;});
+}
+function addPoems(poetName, poems){
+if(!store.poets[poetName]) store.poets[poetName]={poems:[]};
+var existing={};
+store.poets[poetName].poems.forEach(function(p){existing[p.text]=1;});
+var added=0;
+poems.forEach(function(p){ if(!existing[p.text]){ store.poets[poetName].poems.push(p); added++;}});
+saveStore();
+delete analysisCache[poetName];
+return added;
+}
+$("analyzeBtn").addEventListener("click",function(){
+var name=$("poetName").value.trim();
+var text=$("poemText").value.trim();
+if(!name){ setStatus("詩人名を入れてください。","err"); return;}
+if(!text){ setStatus("詩の本文を入れてください。","err"); return;}
+var poems=parseBlocks(text,$("poemTitle").value.trim());
+if(!poems.length){ setStatus("取り込める本文がありませんでした。","err"); return;}
+var added=addPoems(name,poems);
+currentPoet=name;
+renderPoetBar();
+setStatus("分析しています…");
+ensureTokenizer(function(){
+analyzePoet(name);
+renderAnalysis(name);
+setStatus(name+"："+added+"編を取り込んで保存しました（全"+store.poets[name].poems.length+"編）。"+(tokenizerFailed?"辞書が読めなかったため簡易解析で表示しています。通信の良い場所で開き直すと本解析になります。":""), tokenizerFailed?"err":"ok");
+});
+});
+$("fileBtn").addEventListener("click",function(){ $("fileInput").click();});
+$("fileInput").addEventListener("change",function(ev){
+var name=$("poetName").value.trim();
+if(!name){ setStatus("先に詩人名を入れてください。","err"); ev.target.value=""; return;}
+var files=Array.prototype.slice.call(ev.target.files||[]);
+if(!files.length) return;
+var pending=files.length, all=[];
+files.forEach(function(f){
+var r=new FileReader();
+r.onload=function(){
+var title=f.name.replace(/\.txt$/i,"");
+all=all.concat(parseBlocks(String(r.result||""),title));
+if(--pending===0){
+var added=addPoems(name,all); currentPoet=name; renderPoetBar();
+setStatus("分析しています…");
+ensureTokenizer(function(){
+analyzePoet(name); renderAnalysis(name);
+setStatus(name+"：ファイルから"+added+"編を取り込んで保存しました。","ok");
+});
+}
+};
+r.readAsText(f);
+});
+ev.target.value="";
+});
+$("sampleBtn").addEventListener("click",function(){
+$("poetName").value="見本";
+$("poemTitle").value="朝の窓";
+$("poemText").value="あさのひかりが\nまどをたたく\nゆきはまだ\nとけきらない\nきみのこえが\nとおくでひびく";
+setStatus("見本の詩を入れました。「分析して保存」を押してください。");
+});
+$("clearBtn").addEventListener("click",function(){ $("poemText").value=""; $("poemTitle").value=""; setStatus("");});
+
+/* ---------- リンク取得（試行） ---------- */
+$("linkBtn").addEventListener("click",function(){
+var url=$("linkUrl").value.trim();
+var ls=$("linkStatus");
+function fail(msg){ ls.textContent=msg; ls.className="status err";}
+if(!url){ fail("URLを入れてください。"); return;}
+var m=url.match(/note\.com\/[^\/]+\/n\/([A-Za-z0-9]+)/);
+if(/x\.com|twitter\.com/.test(url)){
+fail("Xの投稿はこのページからは取得できません。投稿本文をコピーして、上の欄へ貼り付けてください。");
+return;
+}
+if(!m){ fail("noteの記事URL（…/n/…）を入れてください。アカウントのページではなく、記事ごとのURLです。"); return;}
+ls.textContent="取得を試しています…"; ls.className="status";
+fetch("https://note.com/api/v3/notes/"+m[1],{headers:{"Accept":"application/json"}})
+.then(function(r){ if(!r.ok) throw new Error("http "+r.status); return r.json();})
+.then(function(j){
+var d=j&&j.data; if(!d) throw new Error("no data");
+var html=d.body||"";
+var div=document.createElement("div"); div.innerHTML=html;
+var text=(div.textContent||"").replace(/\n{3,}/g,"\n\n").trim();
+if(!text) throw new Error("empty");
+$("poemTitle").value=(d.name||"").replace(/^/,"");
+$("poemText").value=text;
+ls.textContent="取得できました。内容を確かめて「分析して保存」を押してください。"; ls.className="status ok";
+})
+.catch(function(){
+fail("ブラウザの制約で取得できませんでした。記事を開いて本文をコピーし、上の欄へ貼り付けてください。");
+});
+});
+
+/* ---------- 表示 ---------- */
+function renderPoetBar(){
+var bar=$("poetBar"); bar.innerHTML="";
+var names=Object.keys(store.poets);
+$("poetEmpty").style.display=names.length?"none":"block";
+var dl=$("poetList"); dl.innerHTML="";
+names.forEach(function(n){
+var c=document.createElement("button"); c.className="poetchip"+(n===currentPoet?" on":"");
+c.textContent=n+"（"+store.poets[n].poems.length+"編）";
+c.addEventListener("click",function(){ selectPoet(n);});
+bar.appendChild(c);
+var o=document.createElement("option"); o.value=n; dl.appendChild(o);
+});
+if(!names.length){ $("analysis").classList.add("hidden");}
+}
+function selectPoet(name){
+currentPoet=name; renderPoetBar();
+setStatus("分析しています…");
+ensureTokenizer(function(){
+analyzePoet(name); renderAnalysis(name);
+setStatus(tokenizerFailed?"辞書が読めなかったため簡易解析で表示しています。":"", tokenizerFailed?"err":"");
+});
+}
+function countBy(tokens, keyFn){
+var m={};
+tokens.forEach(function(t){ var k=keyFn(t); if(k==null) return; m[k]=(m[k]||0)+1;});
+return Object.keys(m).map(function(k){return [k,m[k]];}).sort(function(a,b){return b[1]-a[1]|| (a[0]<b[0]?-1:1);});
+}
+function barRows(pairs, max){
+var top=pairs.slice(0,max||30);
+var maxV=top.length?top[0][1]:1;
+return top.map(function(p){
+var w=Math.max(3,Math.round(p[1]/maxV*100));
+return '<div class="bar-row"><span>'+esc(p[0])+'</span><span class="bar-track"><span class="bar-fill" style="display:block;width:'+w+'%"></span></span><span class="cnt">'+p[1]+'</span></div>';
+}).join("");
+}
+var PERSONS=["わたし","私","あなた","きみ","君","ぼく","僕","おれ","俺","あたし","われ","我","かれ","彼","彼女","あの人"];
+function renderAnalysis(name){
+var data=analysisCache[name]; if(!data) return;
+var poems=store.poets[name].poems;
+var tokens=data.tokens.filter(function(t){return t.label!=="記号・空白";});
+var total=tokens.length;
+var distinct={}; tokens.forEach(function(t){distinct[t.basic]=1;});
+var distinctN=Object.keys(distinct).length;
+var lines=0, chars=0;
+poems.forEach(function(p){ p.text.split(/\n/).forEach(function(l){ l=l.trim(); if(l){lines++; chars+=l.replace(/\s/g,"").length;}});});
+var avgLine=lines? (chars/lines):0;
+var posPairs=countBy(tokens,function(t){return t.label;});
+var posKinds=posPairs.length;
+var adjN=tokens.filter(function(t){return t.label.indexOf("形容詞")===0||t.label.indexOf("形容動詞")===0;}).length;
+var verbN=tokens.filter(function(t){return t.label==="動詞・自立";}).length;
+var nounN=tokens.filter(function(t){return t.label.indexOf("名詞")===0;}).length;
+
+$("statGrid").innerHTML=[
+["詩の編数",poems.length],["総形態素",total],["異なり語彙",distinctN],
+["語彙の豊かさ",total?Math.round(distinctN/total*1000)/10+"%":"-"],
+["平均行長",avgLine?Math.round(avgLine*10)/10+"字":"-"],
+["品詞の種類",posKinds+" / 58"]
+].map(function(s){return '<div class="stat"><div class="n">'+esc(s[1])+'</div><div class="l">'+esc(s[0])+'</div></div>';}).join("");
+
+/* 特徴の要約 */
+var nouns=countBy(tokens.filter(function(t){return t.label==="名詞・一般"||t.label==="名詞・サ変名詞"||t.label==="名詞・固有名詞";}),function(t){return t.basic;});
+var verbs=countBy(tokens.filter(function(t){return t.label==="動詞・自立";}),function(t){return t.basic;});
+var persons=countBy(tokens.filter(function(t){return PERSONS.indexOf(t.basic)>=0||PERSONS.indexOf(t.surface)>=0;}),function(t){return t.basic;});
+var kanji=0,hira=0,kata=0;
+poems.forEach(function(p){ for(var i=0;i<p.text.length;i++){ var c=p.text.charCodeAt(i);
+if(c>=0x4E00&&c<=0x9FFF)kanji++; else if(c>=0x3040&&c<=0x309F)hira++; else if(c>=0x30A0&&c<=0x30FF)kata++;}});
+var kanaTotal=kanji+hira+kata||1;
+var topNouns=nouns.slice(0,5).map(function(p){return p[0]+"（"+p[1]+"回）";}).join("・");
+var topVerbs=verbs.slice(0,5).map(function(p){return p[0]+"（"+p[1]+"回）";}).join("・");
+var personTxt=persons.length? persons.slice(0,4).map(function(p){return "「"+p[0]+"」"+p[1]+"回";}).join("、"): "人称の言葉はほとんど出てきません";
+var adjPct=total?Math.round(adjN/total*1000)/10:0;
+var feat="";
+feat+="<p>"+esc(name)+"の詩"+poems.length+"編、総形態素"+total+"、異なり語彙"+distinctN+"（豊かさ"+(total?Math.round(distinctN/total*1000)/10:0)+"%）。1行は平均"+(Math.round(avgLine*10)/10)+"文字です。</p>";
+if(topNouns) feat+="<p>よく出る名詞は "+esc(topNouns)+"。言葉の中心（モチーフ）がここに見えます。</p>";
+if(topVerbs) feat+="<p>よく出る動詞は "+esc(topVerbs)+"。</p>";
+feat+="<p>人称は "+esc(personTxt)+"。</p>";
+feat+="<p>形容詞・形容動詞は全体の"+adjPct+"%"+(adjPct<4?"と少なく、感情を直接名指すより、物と行為に語らせる傾向です。":adjPct<8?"で、様子や感情の言葉がほどよく混じります。":"と多めで、様子や感情の言葉が前面に出ます。")+"名詞は"+nounN+"、動詞（自立）は"+verbN+"です。</p>";
+feat+="<p>文字の内訳は、漢字"+Math.round(kanji/kanaTotal*1000)/10+"%／ひらがな"+Math.round(hira/kanaTotal*1000)/10+"%／カタカナ"+Math.round(kata/kanaTotal*1000)/10+"%。</p>";
+feat+="<p class='small'>※集計に基づく自動の要約です。編数が少ないうちは暫定的に見てください。</p>";
+$("featureBox").innerHTML=feat;
+
+renderFreq(name);
+$("posCountNote").textContent="58種のうち"+posKinds+"種が出現しています。";
+$("posList").innerHTML=barRows(posPairs,58);
+
+/* 語彙の木 */
+var byPos={};
+tokens.forEach(function(t){
+if(t.label.indexOf("記号")===0) return;
+if(!byPos[t.label]) byPos[t.label]={};
+byPos[t.label][t.basic]=(byPos[t.label][t.basic]||0)+1;
+});
+var treeHtml="";
+POS58.forEach(function(label){
+var words=byPos[label]; if(!words) return;
+var pairs=Object.keys(words).map(function(k){return [k,words[k]];}).sort(function(a,b){return b[1]-a[1];});
+var sum=pairs.reduce(function(a,p){return a+p[1];},0);
+treeHtml+='<details class="tree"><summary>'+esc(label)+'（'+sum+'）</summary><div class="treewords">'+
+pairs.map(function(p){return '<span class="wordchip">'+esc(p[0])+' <b>'+p[1]+'</b></span>';}).join("")+'</div></details>';
+});
+$("treeBox").innerHTML=treeHtml||"<p class='small'>語彙がありません。</p>";
+
+/* 詩の一覧 */
+var listHtml="";
+poems.forEach(function(p,idx){
+var tk=data.poemTokens[idx]||[];
+listHtml+='<div class="poem"><h4>'+esc(p.title||("詩"+(idx+1)))+'</h4><div class="meta">'+tk.length+'形態素</div><div class="tokens" data-poem="'+idx+'">'+
+tk.map(function(t,ti){ return '<span class="tok" data-tok="'+ti+'">'+esc(t.surface)+'<small>'+esc(t.label)+'</small></span>';}).join("")+
+'</div><div class="tokdetail" id="tokdetail-'+idx+'"></div>'+
+'<div class="btnrow"><button class="del" data-delpoem="'+idx+'">この詩を消す</button></div></div>';
+});
+$("poemList").innerHTML=listHtml;
+Array.prototype.forEach.call(document.querySelectorAll(".tok"),function(el){
+el.addEventListener("click",function(){
+var poemIdx=+el.parentNode.getAttribute("data-poem");
+var tokIdx=+el.getAttribute("data-tok");
+var t=(analysisCache[name].poemTokens[poemIdx]||[])[tokIdx]; if(!t) return;
+Array.prototype.forEach.call(el.parentNode.querySelectorAll(".tok"),function(x){x.classList.remove("sel");});
+el.classList.add("sel");
+var d=$("tokdetail-"+poemIdx);
+d.style.display="block";
+d.innerHTML="「"+esc(t.surface)+"」　基本形："+esc(t.basic)+"　品詞："+esc(t.label)+(t.reading?"　読み："+esc(t.reading):"");
+});
+});
+Array.prototype.forEach.call(document.querySelectorAll("[data-delpoem]"),function(el){
+el.addEventListener("click",function(){
+var idx=+el.getAttribute("data-delpoem");
+store.poets[name].poems.splice(idx,1);
+if(!store.poets[name].poems.length){ delete store.poets[name]; currentPoet=null;}
+saveStore(); delete analysisCache[name]; renderPoetBar();
+if(currentPoet){ analyzePoet(name); renderAnalysis(name);}
+setStatus("詩を1編消しました。","ok");
+});
+});
+$("analysis").classList.remove("hidden");
+}
+function renderFreq(name){
+var data=analysisCache[name]; if(!data) return;
+var tokens=data.tokens.filter(function(t){
+if(t.label.indexOf("記号")===0||t.label==="フィラー") return false;
+if(freqMode==="indep") return!!INDEP[t.label];
+return true;
+});
+var pairs=countBy(tokens,function(t){return t.basic;});
+$("freqList").innerHTML=pairs.length? barRows(pairs,30): "<p class='small'>語彙がありません。</p>";
+}
+$("freqToggle").addEventListener("click",function(ev){
+var b=ev.target.closest("button"); if(!b) return;
+freqMode=b.getAttribute("data-mode");
+Array.prototype.forEach.call($("freqToggle").querySelectorAll("button"),function(x){x.classList.toggle("on",x===b);});
+if(currentPoet) renderFreq(currentPoet);
+});
+$("deletePoetBtn").addEventListener("click",function(){
+if(!currentPoet) return;
+if(!confirm("「"+currentPoet+"」の保存をすべて消します。よろしいですか。")) return;
+delete store.poets[currentPoet]; delete analysisCache[currentPoet];
+var gone=currentPoet; currentPoet=null;
+saveStore(); renderPoetBar();
+setStatus("「"+gone+"」の保存を消しました。","ok");
+});
+
+/* ---------- バックアップ ---------- */
+$("exportBtn").addEventListener("click",function(){
+var blob=new Blob([JSON.stringify(store,null,2)],{type:"application/json"});
+var a=document.createElement("a");
+a.href=URL.createObjectURL(blob);
+a.download="morphology-backup.json";
+document.body.appendChild(a); a.click(); a.remove();
+setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+$("backupStatus").textContent="バックアップを書き出しました。"; $("backupStatus").className="status ok";
+});
+$("importBtn").addEventListener("click",function(){ $("importInput").click();});
+$("importInput").addEventListener("change",function(ev){
+var f=(ev.target.files||[])[0]; if(!f) return;
+var r=new FileReader();
+r.onload=function(){
+try{
+var s=JSON.parse(String(r.result||""));
+if(!s||!s.poets) throw new Error("bad");
+Object.keys(s.poets).forEach(function(n){
+var poems=(s.poets[n].poems||[]).filter(function(p){return p&&p.text;});
+addPoems(n,poems);
+});
+renderPoetBar();
+$("backupStatus").textContent="バックアップを読み込みました。"; $("backupStatus").className="status ok";
+}catch(e){
+$("backupStatus").textContent="読み込めませんでした。このサイトのバックアップファイルを選んでください。"; $("backupStatus").className="status err";
+}
+};
+r.readAsText(f);
+ev.target.value="";
+});
+$("wipeBtn").addEventListener("click",function(){
+if(!confirm("保存した詩人と詩をすべて消します。よろしいですか。")) return;
+store={poets:{}}; analysisCache={}; currentPoet=null;
+saveStore(); renderPoetBar();
+$("backupStatus").textContent="すべての保存を消しました。"; $("backupStatus").className="status ok";
+});
+
+/* ---------- 初期表示 ---------- */
+renderPoetBar();
+var firstNames=Object.keys(store.poets);
+if(firstNames.length){ selectPoet(firstNames[0]);}
+</script>
+</body>
+</html>
